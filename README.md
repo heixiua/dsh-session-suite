@@ -423,6 +423,40 @@ memory, or export paths.
 two-layer agent-memory design, with measured numbers rather than claims — including
 the parts that are deliberately not built and why.
 
+## What changed in 1.1.0
+
+Added subagent-only deletion: remove a conversation's children while the main
+conversation stays completely untouched. Based on
+`heiheiha798/dsh-plugin-subagent-delete`, limited to the delete half.
+
+**Why it did not work before**: `deleteSession({cascade:true})` deletes the MAIN
+session and its children — the opposite direction. To delete only children you
+must address them by id, and our old discovery used `sessionController.list()`,
+which filters out `origin==='subagent'` rows. With a dozen children the list was
+incomplete from the start.
+
+**New `lib/subagent-delete.js`**:
+- discovery prefers `ctx.subagents.listDescendants(root)` (official catalog
+  projection, not the filtered list), falling back to a persisted-header walk;
+- **root is never in the descendant set**; a foreign id or the caller's own id
+  is refused with `not-your-subagent`;
+- release via `subagents.drainChildren(parent, ids)` plus `cancel`/`whenIdle`
+  on running children, with a 15s bound and no leaked timer;
+- child-first deletion of log dirs, projcache rows and workspace accounting;
+- a v3 `mode:'removed'` tombstone appended to the parent's catalog — the parent
+  log is append-only, never rewritten;
+- a transient marker session makes open web clients refresh session list and
+  projections;
+- both `uuid` and `session-uuid` spellings handled.
+
+**Two model tools**: `list_subagents`, `delete_subagents` (accepts a list of ids;
+`recursive:true` removes a whole subtree). The caller session comes only from
+the executing agent, never from model arguments.
+
+**Tests**: `selftest-subagent-delete.mjs` (15 checks; the key assertion is that
+the main session log's sha256 is byte-identical before and after deletion) and
+`selftest-subagent-tools.mjs` (4 checks). Full suite 65/65.
+
 ## What changed in 1.0.5
 
 Fixed the injection gate's AND rule: `weak = cov < gate && bm < gate` meant ANY

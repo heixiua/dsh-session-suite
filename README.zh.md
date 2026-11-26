@@ -209,6 +209,26 @@ node tools/selftest-surface-shadow.mjs     # 就地回退标记绝不会被当�
 node tools/probe-dense-rerank.mjs          # dense 重排的实测对比（需要模型）
 ```
 
+## 1.1.0 改了什么
+
+补齐"只删子代理、不删主会话"的能力。参考 `heiheiha798/dsh-plugin-subagent-delete`，但只实现删除这一块（`release` 暂不做）。
+
+**为什么之前做不到**：我们已有 `deleteSession({cascade:true})`，但那是"删主会话时连带删子代理"——方向相反。要"只删子代理"就必须传子代理 id 进去，而旧代码依赖 `sessionController.list()` 发现后代，该列表会过滤 `origin==='subagent'` 的行；十几个子代理时列表从源头就不全。
+
+**新增 `lib/subagent-delete.js`**：
+
+- 发现：优先 `ctx.subagents.listDescendants(root)`（官方 catalog 投影，不依赖被过滤的 session list），失败回退到持久化 header 血缘遍历
+- **root 永远不在后代集合里**；外部 id、调用者自己的 id 都报 `not-your-subagent`
+- 释放：`ctx.subagents.drainChildren(parent, ids)` + running 子代理 `cancel`/`whenIdle`，15 秒超时上界且不泄漏 timer
+- 删除：子节点优先；每个目标清日志目录、projcache、workspace 记账
+- 在父会话追加 `subagent/catalog` v3 `mode:'removed'`墓碑——父会话日志只追加，不重写
+- 用瞬时 marker 会话触发 web 客户端刷新 session list / 投影
+- 两种 id 写法（`uuid` 与 `session-uuid`）统一处理
+
+**两个模型工具**：`list_subagents`、`delete_subagents`（可一次传多个 id，`recursive:true` 删整棵子树）。caller 只从执行中的 agent 取，不接受模型传入。
+
+**测试**：`selftest-subagent-delete.mjs` 15 项，最关键的断言是——**主会话日志在删除前后 sha256 字节完全一致**；另有 `selftest-subagent-tools.mjs` 4 项（注册契约、caller 不可删、dispose）。全量 65/65。
+
 ## 1.0.5 改了什么
 
 修掉注入闸门的 AND 判定：此前 `weak = cov < 门 && bm < 门`，意味着**任一单项达标就放行整块**。实测无关查询 `明天天气` cov0.299/bm0 靠 coverage 漏过，`世界杯` cov0.164/bm3.85 靠 bm25 漏过。

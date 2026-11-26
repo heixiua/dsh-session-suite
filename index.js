@@ -24,6 +24,7 @@ import { MemoryLedger } from './lib/memory.js'
 import { installMemory } from './lib/memory-host.js'
 import { SessionSuiteService } from './lib/service.js'
 import { stripStepTagsFromStream } from './lib/step-tag-filter.js'
+import { registerSubagentTools } from './lib/subagent-delete.js'
 
 export const name = 'session-suite'
 
@@ -209,6 +210,20 @@ export function apply(ctx, config = {}) {
       return () => clearInterval(timer)
     }, 'session-suite: sweep timer')
   }
+
+  // Subagent-only deletion tools. Registered through ctx.effect so they are
+  // disposed with the fiber, and wrapped in try/catch: a tool-registration
+  // failure must never take the bundle down (the memory tool does the same).
+  // `list_subagents` / `delete_subagents` only ever touch descendants of the
+  // CALLING agent; the main conversation is never a target.
+  ctx.effect(() => {
+    try {
+      return registerSubagentTools(ctx)
+    } catch (error) {
+      log('subagent-delete tool registration failed; continuing without it', error)
+      return () => {}
+    }
+  }, 'session-suite: subagent delete tools')
 
   // A cold start should not leave expired bundles behind.
   void service.sweep().catch(error => log('initial sweep failed', error))

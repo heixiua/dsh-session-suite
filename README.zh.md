@@ -209,6 +209,25 @@ node tools/selftest-surface-shadow.mjs     # 就地回退标记绝不会被当�
 node tools/probe-dense-rerank.mjs          # dense 重排的实测对比（需要模型）
 ```
 
+## 1.1.1 热修：撤销 1.1.0 的非法 catalog 事件
+
+**1.1.0 会让会话打不开**：我在删除子代理后向父会话追加了
+`subagent/catalog` 的 `version:3, mode:'removed'` 事件，但本机 DSH 的 schema
+（`dsh-subagent/lib/types/catalog.js`）只接受 version 0/1/2 与
+one-shot/continuable/external/unknown。日志里只要出现这条事件，整个会话加载就报
+`invalid_union / invalid_value, path ["mode"]`，页面直接崩。
+
+- 移除 `retireCatalog()` 及所有调用，**不再写任何 catalog 事件**
+- 被删子代理仍作为历史条目留在父会话目录里——这是 append-only 日志的既有
+  限制（参考插件同样如此），不是能靠写一条事件解决的
+- 测试改为反向断言：必须写出 0 条 `subagent/catalog`；并直接读本机 schema
+  源文件确认 `removed` 不在合法值里
+- 数据修复：`tools/repair-bad-catalog.mjs` 已清掉受影响的 1 个会话里的 13 条
+  非法事件（备份原日志保留），全盘复查 0 残留
+
+注意：截图里另 33 条 `subagent/descriptor` 的 `version:3, mode:continuable`
+是 DSH 自己写的合法事件（descriptor 的 v3 就是当前版本），不是这次的问题。
+
 ## 1.1.0 改了什么
 
 补齐"只删子代理、不删主会话"的能力。参考 `heiheiha798/dsh-plugin-subagent-delete`，但只实现删除这一块（`release` 暂不做）。

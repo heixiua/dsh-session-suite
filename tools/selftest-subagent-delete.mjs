@@ -121,6 +121,15 @@ const ctx = {
   },
 }
 
+// Regression guard for the 1.1.0 crash: validate the ACTUAL local schema.
+// Our module must never write a subagent/catalog event at all — but prove
+// that the reason is real by reading the schema DSH ships on this machine.
+{
+  const installed = 'D:\\AI app\\DSH\\resources\\app\\dsh\\node_modules\\@deepseek-ai\\dsh-subagent\\lib\\types\\catalog.js'
+  const src = await fs.readFile(installed, 'utf8')
+  assert.ok(src.includes("z.literal('one-shot')"), 'schema changed: re-check removal semantics')
+  assert.equal(src.includes("'removed'"), false, 'schema now supports removed? re-evaluate')
+}
 console.log('discovery & safety')
 await check('the caller itself is never in the descendant set', async () => {
   const rows = await descendants(ctx, MAIN)
@@ -183,12 +192,15 @@ await check('the deleted child log is gone and its projcache row removed', async
   assert.equal(await fs.stat(path.join(tmp, 'sessions', '--main--', A, 'session.v4.jsonl.zstd')).then(() => true, () => false), false)
   assert.equal(await fs.stat(path.join(projDir, `${A}.json`)).then(() => true, () => false), false)
 })
-await check('a v3 removed tombstone was appended, not a log rewrite', () => {
-  const tomb = appended.find(x => x.type === 'subagent/catalog' && x.data.childId === A)
-  assert.ok(tomb, 'no catalog tombstone')
-  assert.equal(tomb.data.version, 3)
-  assert.equal(tomb.data.mode, 'removed')
-})
+  await check('NO catalog event is written (mode:removed is illegal in this DSH)', () => {
+    // The catalog schema accepts only versions 0/1/2 and modes
+    // one-shot|continuable|external|unknown. Our 1.1.0 wrote
+    // version:3/mode:'removed', which made the parent session fail validation
+    // at load time. Deleted children remain a historical catalog row — a
+    // documented DSH limitation — so we must append NOTHING here.
+    const catalogWrites = appended.filter(x => x.type === 'subagent/catalog')
+    assert.equal(catalogWrites.length, 0, `illegal catalog writes: ${JSON.stringify(catalogWrites)}`)
+  })
 
 console.log('\nrunning + recursive')
 const result2 = await deleteSubagents(ctx, MAIN, [B], { recursive: true })

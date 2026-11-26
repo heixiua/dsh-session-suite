@@ -423,6 +423,28 @@ memory, or export paths.
 two-layer agent-memory design, with measured numbers rather than claims — including
 the parts that are deliberately not built and why.
 
+## 1.1.1 hotfix: remove the illegal catalog event from 1.1.0
+
+**1.1.0 could make a conversation unopenable.** It appended a
+`subagent/catalog` event with `version:3, mode:'removed'` to the parent after a
+delete, but the local DSH schema (`dsh-subagent/lib/types/catalog.js`) accepts
+only versions 0/1/2 and modes one-shot|continuable|external|unknown. One such
+line in a log makes the whole session fail projection with
+`invalid_union / invalid_value, path ["mode"]` — exactly the crash seen.
+
+- Removed `retireCatalog()` and every call; **no catalog event is written at all**.
+- A deleted child stays as a historical row in the parent's catalog — an
+  append-only-log limitation shared with the reference plugin, not something a
+  synthesized event can fix.
+- Tests now assert the inverse: 0 `subagent/catalog` writes, plus a direct read
+  of the installed schema source to confirm `removed` is not a legal value.
+- Data repair: `tools/repair-bad-catalog.mjs` removed 13 illegal events from the
+  one affected session (backup kept); full scan shows 0 remaining.
+
+Note: the other 33 `subagent/descriptor` events with `version:3,
+mode:continuable` in the screenshot are written by DSH itself and ARE valid
+(descriptor v3 is current); they are unrelated to this crash.
+
 ## What changed in 1.1.0
 
 Added subagent-only deletion: remove a conversation's children while the main

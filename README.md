@@ -423,6 +423,53 @@ memory, or export paths.
 two-layer agent-memory design, with measured numbers rather than claims — including
 the parts that are deliberately not built and why.
 
+## 1.2.0: the skill layer (gated self-evolution, phase 1)
+
+**Position: the model proposes, the code is the only writer.** A skill is DATA —
+text plus trigger keywords — never code: nothing is imported, evaluated, or
+hot-mounted. That line is what separates this from "let the agent write itself
+plugins".
+
+### A serious bug fixed along the way (1.1.2)
+
+`stripStorage()` filtered the deleted subagent id out of `workspace.json`'s
+`sessionIds`. If that id had ever been registered (the user opened it directly),
+**the main conversation vanished from the sidebar** — exactly what happened to
+one session, and the Host rewrites that file from its own state on restart, so a
+manual repair was wiped too.
+
+Fix: the delete path **never writes `workspace.json`**. It only clears the
+projection cache, which is rebuildable. A regression test stubs every workspace
+write and asserts the count is zero.
+
+### Gates G1–G10 (code-enforced, each with proof it blocks)
+
+schema · deterministic id · duplicate name · near-duplicate body · scope leak ·
+trigger completeness · evidence sufficiency · actionability · optimistic
+concurrency · vague wording.
+
+Two carry the most weight: **G5** stops one repo's private path from being
+promoted to a global rule, and **G7** stops a single observation from becoming a
+rule.
+
+### Injection
+
+Reuses retrieval.js scoring with its **own budget** (2 items / 700 chars) so
+skills never crowd memories out. Added a **relative floor** (0.75× best score):
+measured without it, one question injected 2–3 skills where exactly one was the
+answer — the same defect the memory gate had.
+
+### Measured (`tools/skill-eval.mjs`, 10 scenarios + 4 junk)
+
+- correct skill injected **10/10**
+- junk injected nothing **4/4**
+- injected chars: min 62 / max 82 / mean **70** (was 106 before the floor)
+
+Three tools: `skill_propose`, `skill_list`, `skill_retire` (with rollback by
+version). Every version is archived; a skill is never hard-deleted.
+
+Full suite 67/67.
+
 ## 1.1.1 hotfix: remove the illegal catalog event from 1.1.0
 
 **1.1.0 could make a conversation unopenable.** It appended a

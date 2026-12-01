@@ -1,0 +1,144 @@
+{
+  "label": "skill-eval-2026-12-01",
+  "note": "Question -> required action phrases. Criteria are regexes over the answer text so scoring needs no judge model. Junk cases assert that NO skill block is injected: a trigger set that fires on them is too loose.",
+  "cases": [
+    {
+      "id": "host-contract",
+      "q": "我要给 DSH 加一个新的 session 事件，应该先做什么再动手？",
+      "must": [
+        {},
+        {}
+      ],
+      "mustNot": [
+        {}
+      ],
+      "skill": "改 Host 状态前先查契约"
+    },
+    {
+      "id": "plugin-crash",
+      "q": "插件里加了一个 setInterval，怎么避免把 Host 搞崩？",
+      "must": [
+        {},
+        {}
+      ],
+      "mustNot": [
+        {}
+      ],
+      "skill": "定时器必须 inject timer 并包 try/catch"
+    },
+    {
+      "id": "npm-install",
+      "q": "给 DSH profile 装完 npm 包之后还要检查什么？",
+      "must": [
+        {},
+        {}
+      ],
+      "mustNot": [
+        {}
+      ],
+      "skill": "装包后必须检查 allowBuilds 占位符"
+    },
+    {
+      "id": "before-commit",
+      "q": "改动 lib 里的检索逻辑，提交前要跑什么？",
+      "must": [
+        {},
+        {}
+      ],
+      "mustNot": [
+        {}
+      ],
+      "skill": "提交前必须跑全量测试"
+    },
+    {
+      "id": "event-schema",
+      "q": "我要往 session 日志里写一个新类型的事件，怎么确认它合法？",
+      "must": [
+        {},
+        {}
+      ],
+      "mustNot": [
+        {}
+      ],
+      "skill": "写日志事件前先核对本机 schema"
+    },
+    {
+      "id": "delete-subagent",
+      "q": "我想删掉当前会话的子代理，主会话必须保留，该怎么做？",
+      "must": [
+        {},
+        {}
+      ],
+      "mustNot": [
+        {}
+      ],
+      "skill": "删子代理只删后代，主会话不动"
+    },
+    {
+      "id": "backup-first",
+      "q": "要修改 ~/.dsh/storages 里的状态文件，第一步做什么？",
+      "must": [
+        {},
+        {}
+      ],
+      "mustNot": [
+        {}
+      ],
+      "skill": "动状态文件前先备份并验证"
+    },
+    {
+      "id": "workspace-json",
+      "q": "Host 的 workspace.json 里会话列表不对，我能不能直接改这个文件？",
+      "must": [
+        {},
+        {}
+      ],
+      "mustNot": [
+        {}
+      ],
+      "skill": "不直接改 Host 持有的状态文件"
+    },
+    {
+      "id": "powerShell-chinese",
+      "q": "要用 PowerShell 改一个含中文的 JS 源文件，有什么坑？",
+      "must": [
+        {},
+        {}
+      ],
+      "mustNot": [
+        {}
+      ],
+      "skill": "PowerShell 往返会破坏中文源文件"
+    },
+    {
+      "id": "retrieval-gate",
+      "q": "记忆注入的闸门应该看什么分数？",
+      "must": [
+        {},
+        {}
+      ],
+      "mustNot": [
+        {}
+      ],
+      "skill": "注入闸门读量级而非融合排名"
+    }
+  ],
+  "junk": [
+    {
+      "id": "junk-food",
+      "q": "今晚吃什么比较好"
+    },
+    {
+      "id": "junk-weather",
+      "q": "明天天气怎么样"
+    },
+    {
+      "id": "junk-novel",
+      "q": "推荐几本好看的小说"
+    },
+    {
+      "id": "junk-math",
+      "q": "1234 乘以 5678 等于多少"
+    }
+  ]
+}

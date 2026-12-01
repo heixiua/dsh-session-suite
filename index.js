@@ -25,6 +25,7 @@ import { installMemory } from './lib/memory-host.js'
 import { SessionSuiteService } from './lib/service.js'
 import { stripStepTagsFromStream } from './lib/step-tag-filter.js'
 import { registerSubagentTools } from './lib/subagent-delete.js'
+import { registerSkillTools } from './lib/skill-host.js'
 
 export const name = 'session-suite'
 
@@ -224,6 +225,19 @@ export function apply(ctx, config = {}) {
       return () => {}
     }
   }, 'session-suite: subagent delete tools')
+
+  // Skill layer. A skill is DATA (text + trigger keywords), never code: the
+  // only writer is lib/skills.js after ten mechanical gates. Registered the
+  // same defensive way as the other tools — a failure here must not take the
+  // bundle down.
+  ctx.effect(() => {
+    try {
+      return registerSkillTools(ctx)
+    } catch (error) {
+      log('skill tool registration failed; continuing without it', error)
+      return () => {}
+    }
+  }, 'session-suite: skill tools')
 
   // A cold start should not leave expired bundles behind.
   void service.sweep().catch(error => log('initial sweep failed', error))

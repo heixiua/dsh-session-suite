@@ -209,6 +209,61 @@ node tools/selftest-surface-shadow.mjs     # 就地回退标记绝不会被当�
 node tools/probe-dense-rerank.mjs          # dense 重排的实测对比（需要模型）
 ```
 
+## 1.2.0：技能层（带门禁的自我进化，第一阶段）
+
+**核心原则**：**模型提议，代码是唯一写者。** 技能是**数据**（文本 + 触发词），永远不是代码——不 import、不 eval、不热挂载。这是本层与"让 AI 自己写插件"方案的分界线。
+
+### 1.1.2 顺带修的严重 bug
+
+`stripStorage()` 会从 `workspace.json` 的 `sessionIds` 里摘掉被删的子代理 id。如果那个 id 曾被登记过（用户手动打开过），**主会话会从侧边栏消失**——这正是之前"小说系统"会话不见的原因，且 Host 重启后会用自己的状态重写该文件，手工修复也会被抹掉。
+
+修法：**删除路径绝不写 `workspace.json`**。它只清投影缓存（可重建的缓存）。回归测试用 stub 记录所有 workspace 写调用，断言次数为 0。
+
+### 技能对象
+
+```jsonc
+{
+  "id": "skl_<确定性hash>",     // 由 name+scope 算出，模型不得指定
+  "name": "改 Host 状态前先查契约",
+  "scope": "workspace|global",
+  "trigger": { "keywords": [...], "situations": [...] },  // 必填，这就是它的索引
+  "body": "先 cordis_inspect 核对方法名与参数，再改。",
+  "evidence": { "source": "incident|review|user", "occurrences": 3 },
+  "version": 2, "status": "active|deprecated"
+}
+```
+
+### 十条门禁（G1–G10，代码强制，每条都有拦截证据）
+
+| # | 门禁 | 拦什么 |
+|---|---|---|
+| G1 | schema | 缺字段、body>2000字、未知 scope |
+| G2 | 确定性 id | 模型自造 id（防重命名伪装成新技能） |
+| G3 | 重名 | create 时名字已存在 → 要求走 update |
+| G4 | 近重复 | 与别的技能 body 相似度≥85% → 要求合并 |
+| G5 | 作用域泄漏 | body 含本地路径/凭证/本地端点却是 global |
+| G6 | 触发完备 | keywords 少于 2 项（找不到的技能等于不存在） |
+| G7 | 证据充分 | source=review 但 occurrences<2 |
+| G8 | 可执行 | body 没有"先/必须/禁止/之前"等指令词 |
+| G9 | 乐观锁 | expectedVersion 不匹配（防并发覆盖） |
+| G10 | 模糊措辞 | "凭记忆/应该没问题/尽量"等不可证伪表述 |
+
+### 注入
+
+复用 `retrieval.js` 的打分思路但**独立预算**（最多 2 条 / 700 字），不挤占记忆配额。加了**相对地板**（0.75×最高分）：实测没有地板时一条问题会注入 2–3 条，其中只有 1 条是答案——和记忆闸门"一个强命中拖进弱邻居"是同一个病。
+
+### 实测（`tools/skill-eval.mjs`，10 场景 + 4 无关）
+
+- 正确技能命中 **10/10**
+- 无关问题零注入 **4/4**
+- 注入字数：最小 62 / 最大 82 / 平均 **70**（加地板前是 106）
+
+### 三个工具
+
+`skill_propose` / `skill_list` / `skill_retire`（retire 可带 version 回滚）。历史版本全部留档，技能从不硬删除。
+
+全量 67/67。
+
 ## 1.1.1 热修：撤销 1.1.0 的非法 catalog 事件
 
 **1.1.0 会让会话打不开**：我在删除子代理后向父会话追加了

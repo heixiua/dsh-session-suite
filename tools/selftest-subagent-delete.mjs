@@ -96,6 +96,9 @@ const subagents = {
 // even if stripStorage() stopped working entirely.
 const projRows = new Map([[A, {}]]) // loaded from disk below
 const workspaceState = { archivedSessionIds: [] }
+const workspaceWrites = [] // every attempt to mutate workspace state
+const trackPut = (wid, rec) => { workspaceWrites.push({ kind: 'workspaces.put', wid, rec }); return Promise.resolve() }
+const trackSet = next => { workspaceWrites.push({ kind: 'global.set', next }); Object.assign(workspaceState, next) }
 const storageDomain = {
   get(name) {
     if (name === 'session_projcache') {
@@ -108,8 +111,8 @@ const storageDomain = {
     }
     if (name === 'workspace') {
       return {
-        table: () => ({ entries: () => [] }),
-        global: { get: () => workspaceState, set: state => { Object.assign(workspaceState, state) } },
+        table: () => ({ entries: () => [], put: trackPut }),
+        global: { get: () => workspaceState, set: trackSet },
       }
     }
     return undefined
@@ -188,6 +191,15 @@ await check('a subagent is deleted, child-first, with the caller kept', () => {
 await check('THE MAIN SESSION LOG IS BYTE-IDENTICAL', async () => {
   assert.equal(await sha(mainFile), before, 'the caller log changed!')
 })
+await check('NO workspace.json write happened (1.1.0 hid a main conversation this way)', () => {
+  // 1.1.0 filtered the deleted id out of tables.workspaces[*].sessionIds. If a
+  // subagent id was ever registered there, that hid a REAL conversation — the
+  // exact way a user's main session vanished from the sidebar. The Host then
+  // rewrote workspace.json from its own state, so a manual repair was wiped too.
+  // A plugin must never write Host-owned workspace state.
+  assert.deepEqual(workspaceWrites, [], `workspace was mutated: ${JSON.stringify(workspaceWrites)}`)
+})
+
 await check('the deleted child log is gone and its projcache row removed', async () => {
   assert.equal(await fs.stat(path.join(tmp, 'sessions', '--main--', A, 'session.v4.jsonl.zstd')).then(() => true, () => false), false)
   assert.equal(await fs.stat(path.join(projDir, `${A}.json`)).then(() => true, () => false), false)

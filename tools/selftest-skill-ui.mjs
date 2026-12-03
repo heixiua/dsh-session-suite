@@ -22,6 +22,18 @@ check('skills section is registered in screens', () => {
 check('skills row exists in the panel nav', () => {
   assert.match(client, /row\('skills', t\('panel\.skills'\)/)
 })
+check('call() data contract: SkillsSection never checks result.ok/data', () => {
+  // call() unwraps {ok,data} and returns data directly. Checking result.ok was
+  // the bug behind "skills.list failed" in 1.4.0 — the API returned 43 skills
+  // but the panel claimed failure. Lock the contract down so it cannot recur.
+  const i = client.indexOf('function SkillsSection(')
+  const j = client.indexOf('archived sessions', i)
+  const seg = client.slice(i, j)
+  assert.doesNotMatch(seg, /result\?\.ok/)
+  assert.doesNotMatch(seg, /result\.data/)
+  assert.match(seg, /\.then\(data =>/)
+})
+
 check('SkillsSection reads skills.list and writes only via gated actions', () => {
   const i = client.indexOf('function SkillsSection(')
   assert.ok(i > 0)

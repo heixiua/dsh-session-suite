@@ -3651,19 +3651,17 @@ window.__ModuleLoader__.load({
       const [busy, setBusy] = useState(null)
       const [expanded, setExpanded] = useState(null)
 
-      const load = () => call({ action: 'skills.list' }).then(result => {
-        if (!result?.ok) throw new Error(result?.error ?? 'skills.list failed')
-        setData(result.data ?? { skills: [], historyBy: {} })
+      // call() already unwraps {ok,data} and throws on !ok — it returns data
+      // directly. Checking result.ok here was the bug that made the panel say
+      // "skills.list failed" even when the API returned 43 skills.
+      const load = () => call({ action: 'skills.list' }).then(data => {
+        setData(data ?? { skills: [], historyBy: {} })
       })
 
       useEffect(() => {
         let alive = true
         call({ action: 'skills.list' })
-          .then(result => {
-            if (!alive) return
-            if (!result?.ok) throw new Error(result?.error ?? 'skills.list failed')
-            setData(result.data ?? { skills: [], historyBy: {} })
-          })
+          .then(data => { if (alive) setData(data ?? { skills: [], historyBy: {} }) })
           .catch(e => alive && setError(e?.message ?? String(e)))
         return () => { alive = false }
       }, [rev])
@@ -3673,7 +3671,6 @@ window.__ModuleLoader__.load({
         setError(null)
         try {
           const result = await call({ action, ...extra })
-          if (!result?.ok) throw new Error(result?.error ?? result?.data?.message ?? action + ' failed')
           await load()
         } catch (e) {
           setError(e?.message ?? String(e))

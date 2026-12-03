@@ -209,6 +209,16 @@ node tools/selftest-surface-shadow.mjs     # 就地回退标记绝不会被当�
 node tools/probe-dense-rerank.mjs          # dense 重排的实测对比（需要模型）
 ```
 
+## 1.4.1 热修：技能面板显示 "skills.list failed"
+
+1.4.0 装好后，面板「技能规则」显示 `skills.list failed` 并显示"还没有技能"，但 API 实际返回 43 条——是我没看清 `call()` 的契约。
+
+**根因**：`client.js` 的 `call()` 内部已经拆开了 `{ok, data}`，成功时 `return parsed.data`，失败时直接 throw。而 SkillsSection 照搬别的 section 写法，又检查了一次 `result.ok`、`result.data`——它拿到的是 data 本身，这两个字段当然不存在，于是误报失败、把 43 条技能全吞了。
+
+**修法**：SkillsSection 直接用 `.then(data => setData(data))`，去掉多余的 `.ok`/`.data` 检查。加了回归测试锁住这个契约（断言 SkillsSection 里没有 `result.ok` / `result.data`）。
+
+全量 71/71。
+
 ## 1.4.0：43 条规则的可视化面板
 
 你自己的 43 条技能规则（存在 `~/.dsh/storages/dsh-session-suite/skills/`，不是 DSH 原生的 SKILL.md）之前完全看不到——只有 `skill_list` 工具能读。本版在 session-suite 面板里加了一个「技能规则」分区。

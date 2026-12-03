@@ -423,6 +423,17 @@ memory, or export paths.
 two-layer agent-memory design, with measured numbers rather than claims — including
 the parts that are deliberately not built and why.
 
+## 1.4.1 hotfix: "skills.list failed" in the panel
+
+1.4.0 showed `skills.list failed` and "no skills" even though the API returned
+43 skills. Cause: `call()` already unwraps `{ok,data}` — it returns `data`
+directly and throws on failure. SkillsSection copied another section's pattern
+and checked `result.ok` / `result.data` a second time, which never exist on the
+unwrapped data, so it reported failure and dropped all 43 skills.
+
+Fix: SkillsSection uses `.then(data => setData(data))`. A regression test now
+asserts the section contains no `result.ok` / `result.data`. Full suite 71/71.
+
 ## 1.4.0: a UI for the 43 rules
 
 Our 43 skills live in `~/.dsh/storages/dsh-session-suite/skills/` (not the

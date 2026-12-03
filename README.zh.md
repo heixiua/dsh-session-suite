@@ -209,6 +209,20 @@ node tools/selftest-surface-shadow.mjs     # 就地回退标记绝不会被当�
 node tools/probe-dense-rerank.mjs          # dense 重排的实测对比（需要模型）
 ```
 
+## 1.5.0：tags 收敛到唯一写入口
+
+审计发现 118 条记忆有 49 个不同标签，但根因**不是词表缺失**——`tags.js` 早就有受控词表。真正的问题是**词表只挂在 memory-host 的 memory 工具路径上**，`api.js` / 聚类 / pain / 老 remember() 等写入路径直接存原样 tags，绕过了归一化。
+
+**修法**：把归一化下沉到唯一写入口 `MemoryEngine.remember()`：
+
+- 入口算一次 `canonicalTags = normalizeTags(input.tags)`，entry 和 `inferTier()` 都用它
+- `comparable()` 补上全角 ASCII 折叠（`ＤＳＨ` → `dsh`）——之前会分裂成两个标签
+- 新增 `selftest-tags-controlled.mjs` 7 项，锁住"任意路径写入都被归一化""别名不产生第二个标签""停用词不落盘""词表不随写入增生"
+
+**存量数据不需要清理**：审计确认 49 个现有标签全部被当前词表接受，`migrate-tags.mjs` dry-run 0 改动。它们不是乱标签，是有效的低频主题。迁移脚本保留为安全网（默认 dry-run），没有执行。
+
+全量 72/72。
+
 ## 1.4.1 热修：技能面板显示 "skills.list failed"
 
 1.4.0 装好后，面板「技能规则」显示 `skills.list failed` 并显示"还没有技能"，但 API 实际返回 43 条——是我没看清 `call()` 的契约。

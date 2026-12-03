@@ -423,6 +423,29 @@ memory, or export paths.
 two-layer agent-memory design, with measured numbers rather than claims — including
 the parts that are deliberately not built and why.
 
+## 1.5.0: tags canonicalised at one write point
+
+The 118 memories had 49 distinct tags, but the root cause was NOT a missing
+vocabulary — `tags.js` already had one. The real defect: it was only called on
+the memory-host tool path. `api.js`, clustering, pain and legacy remember()
+wrote raw tags, bypassing it.
+
+Fix: normalise at the single write point, `MemoryEngine.remember()`:
+
+- compute `canonicalTags = normalizeTags(input.tags)` once; both the entry and
+  `inferTier()` use it;
+- `comparable()` now folds fullwidth ASCII (`ＤＳＨ` → `dsh`), which previously
+  split one tag into two;
+- `selftest-tags-controlled.mjs` 7 checks lock in the contract (any caller is
+  normalised, aliases never make a second tag, stopwords never stored, the
+  vocabulary does not grow with writes).
+
+Existing data needed no cleanup: all 49 tags are accepted by the vocabulary and
+`migrate-tags.mjs` dry-runs 0 changes. They are valid low-frequency subjects,
+not junk. The migration is kept as a dry-run safety net and was NOT executed.
+
+Full suite 72/72.
+
 ## 1.4.1 hotfix: "skills.list failed" in the panel
 
 1.4.0 showed `skills.list failed` and "no skills" even though the API returned

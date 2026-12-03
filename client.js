@@ -257,6 +257,16 @@ window.__ModuleLoader__.load({
         'panel.archivedHint': 'Sessions hidden from the sidebar; restore them here',
         'panel.hidden': 'Hidden sessions',
         'panel.hiddenHint': 'Blank / subagent sessions the sidebar hides but @ still lists; clean them here',
+        'panel.skills': 'Skills',
+        'panel.skillsHint': 'Rules distilled from your corrections — gated, versioned, reversible',
+        'skills.empty': 'No skills yet. Say "必须先 X 再 Y" in a conversation; it becomes a rule when the turn ends.',
+        'skills.triggers': 'Triggers',
+        'skills.history': 'History',
+        'skills.retire': 'Retire',
+        'skills.rollback': 'Rollback to v{n}',
+        'skills.retired': 'Retired',
+        'skills.active': 'Active',
+        'skills.confirmRetire': 'Retire this skill? It stays in history and can be rolled back.',
         'panel.sessionsCount': '{n} session(s) with snapshots',
         'panel.statSessions': 'Sessions',
         'panel.statSnapshots': 'Snapshots',
@@ -603,6 +613,16 @@ window.__ModuleLoader__.load({
         'panel.archivedHint': '已从侧边栏隐藏的会话，可以在这里恢复',
         'panel.hidden': '隐藏会话',
         'panel.hiddenHint': '被侧边栏隐藏、但仍能被 @ 提到的空白/子智能体会话，在这里清理',
+        'panel.skills': '技能规则',
+        'panel.skillsHint': '从你的纠正中提炼的规则——过门禁、有版本、可回滚',
+        'skills.empty': '还没有技能。在对话里说「必须先 X 再 Y」，回合结束时就会变成一条规则。',
+        'skills.triggers': '触发词',
+        'skills.history': '历史版本',
+        'skills.retire': '退役',
+        'skills.rollback': '回滚到 v{n}',
+        'skills.retired': '已退役',
+        'skills.active': '使用中',
+        'skills.confirmRetire': '退役这条规则？它会留在历史里，随时可以回滚。',
         'panel.sessionsCount': '{n} 个会话有快照',
         'panel.statSessions': '会话',
         'panel.statSnapshots': '快照',
@@ -1237,9 +1257,31 @@ window.__ModuleLoader__.load({
 .dss-section-head { display: flex; flex-direction: column; gap: 4px; }
 .dss-section-title { font-size: 15px; font-weight: 600; color: var(--dsw-alias-label-primary, #1f1f1f); }
 .dss-section-desc { font-size: 12.5px; line-height: 19px; color: var(--dsw-alias-label-secondary, #6b6b6b); }
+/* --- skills (gated rules) ------------------------------------------------ */
+.dss-skill-list { display: flex; flex-direction: column; gap: 10px; }
+.dss-skill-card {
+  display: flex; flex-direction: column; gap: 8px;
+  padding: 12px 14px;
+  border: 1px solid var(--dsw-alias-border-l1, rgba(128,128,128,.25));
+  border-radius: 10px;
+  background: var(--dsw-alias-bg-layer-1, transparent);
+  transition: transform .15s ease, border-color .15s ease, box-shadow .15s ease;
+}
+.dss-skill-card:hover { transform: translateY(-2px); border-color: var(--dsw-alias-border-l2, rgba(128,128,128,.45)); box-shadow: 0 4px 12px rgba(0,0,0,.06); }
+.dss-skill-card.dss-skill-retired { opacity: .62; }
+.dss-skill-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.dss-skill-name { font-size: 14px; font-weight: 600; color: var(--dsw-alias-label-primary, #1f1f1f); }
+.dss-skill-badge { font-size: 11px; font-weight: 500; color: var(--dsw-alias-label-secondary, #6b6b6b); white-space: nowrap; }
+.dss-skill-body { font-size: 12.5px; line-height: 19px; color: var(--dsw-alias-label-secondary, #4a4a4a); }
+.dss-skill-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.dss-chip { font-size: 11px; line-height: 18px; padding: 0 8px; border-radius: 9px; background: var(--dsw-alias-bg-layer-2, rgba(128,128,128,.12)); color: var(--dsw-alias-label-secondary, inherit); }
+.dss-skill-actions { display: flex; gap: 8px; }
+.dss-skill-history { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--dsw-alias-border-l1, #eee); }
+.dss-skill-histrow { display: flex; align-items: center; gap: 10px; font-size: 12px; }
+.dss-skill-histbody { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--dsw-alias-label-secondary, #6b6b6b); }
 .dss-card {
   border: 1px solid var(--dsw-alias-border-l1, rgba(0,0,0,.08));
-  border-radius: 10px; background: var(--dsw-alias-bg-layer-1, #fff);
+  border-radius: 10px; background: var(--dsw-alias-bg-layer-1, transparent);
 }
 /* A bounded list: the library scrolls, the page does not.
    Without this the settings below sat below the fold behind fifty rows, so every
@@ -3450,6 +3492,7 @@ window.__ModuleLoader__.load({
           memory: MemorySection,
           archived: ArchivedSection,
           hidden: HiddenSection,
+          skills: SkillsSection,
         }
         const Screen = screens[open]
         return h(
@@ -3570,6 +3613,7 @@ window.__ModuleLoader__.load({
             : null,
           row('archived', t('panel.archived'), t('panel.archivedHint'), counts?.archived),
           row('hidden', t('panel.hidden'), t('panel.hiddenHint'), counts?.hidden),
+          row('skills', t('panel.skills'), t('panel.skillsHint'), counts?.skills),
         ),
         h(
           'div',
@@ -3589,6 +3633,142 @@ window.__ModuleLoader__.load({
             t('panel.repoLink'),
           ),
         ),
+      )
+    }
+
+    // --------------------------------------------------- skills (rules)
+    /**
+     * Rules this plugin distilled from user corrections. Read-only view of our
+     * own skill store — never the Host's native SKILL.md skills, and never a
+     * writer to workspace.json / sessions/.
+     */
+    function SkillsSection(props) {
+      const t = props.t
+      const rev = useStore(revision)
+      const [data, setData] = useState(null)
+      const [error, setError] = useState(null)
+      const [filter, setFilter] = useState('')
+      const [busy, setBusy] = useState(null)
+      const [expanded, setExpanded] = useState(null)
+
+      const load = () => call({ action: 'skills.list' }).then(result => {
+        if (!result?.ok) throw new Error(result?.error ?? 'skills.list failed')
+        setData(result.data ?? { skills: [], historyBy: {} })
+      })
+
+      useEffect(() => {
+        let alive = true
+        call({ action: 'skills.list' })
+          .then(result => {
+            if (!alive) return
+            if (!result?.ok) throw new Error(result?.error ?? 'skills.list failed')
+            setData(result.data ?? { skills: [], historyBy: {} })
+          })
+          .catch(e => alive && setError(e?.message ?? String(e)))
+        return () => { alive = false }
+      }, [rev])
+
+      const mutate = async (action, extra) => {
+        setBusy(action)
+        setError(null)
+        try {
+          const result = await call({ action, ...extra })
+          if (!result?.ok) throw new Error(result?.error ?? result?.data?.message ?? action + ' failed')
+          await load()
+        } catch (e) {
+          setError(e?.message ?? String(e))
+        } finally {
+          setBusy(null)
+        }
+      }
+
+      const skills = (data?.skills ?? []).filter(skill => {
+        if (!filter) return true
+        const q = filter.toLowerCase()
+        return String(skill.name).toLowerCase().includes(q)
+          || String(skill.body).toLowerCase().includes(q)
+          || (skill.trigger?.keywords ?? []).some(k => String(k).toLowerCase().includes(q))
+      })
+
+      return h(
+        'div',
+        { className: 'dss-section' },
+        h(
+          'div',
+          { className: 'dss-section-head' },
+          h('h2', null, t('panel.skills')),
+          h('div', { className: 'dss-section-desc' }, t('panel.skillsHint')),
+        ),
+        error ? h('div', { className: 'dss-dialog-error' }, error) : null,
+        h('input', {
+          className: 'dss-input',
+          type: 'search',
+          placeholder: t('skills.triggers'),
+          value: filter,
+          onInput: e => setFilter(e.target.value),
+        }),
+        skills.length === 0
+          ? h('div', { className: 'dss-empty' }, t('skills.empty'))
+          : h(
+              'div',
+              { className: 'dss-skill-list' },
+              ...skills.map(skill =>
+                h(
+                  'div',
+                  { className: 'dss-skill-card' + (skill.status === 'deprecated' ? ' dss-skill-retired' : ''), key: skill.id },
+                  h(
+                    'div',
+                    { className: 'dss-skill-head' },
+                    h('span', { className: 'dss-skill-name' }, String(skill.name)),
+                    h('span', { className: 'dss-skill-badge' }, skill.status === 'deprecated' ? t('skills.retired') : (t('skills.active') + ' v' + skill.version)),
+                  ),
+                  h('div', { className: 'dss-skill-body' }, String(skill.body)),
+                  h(
+                    'div',
+                    { className: 'dss-skill-chips' },
+                    ...(skill.trigger?.keywords ?? []).map(k => h('span', { className: 'dss-chip', key: k }, String(k))),
+                  ),
+                  h(
+                    'div',
+                    { className: 'dss-skill-actions' },
+                    h(
+                      'button',
+                      { type: 'button', className: 'dss-btn dss-small dss-ghost', onClick: () => setExpanded(expanded === skill.id ? null : skill.id) },
+                      t('skills.history') + ' (' + (data?.historyBy?.[skill.id]?.length ?? 0) + ')',
+                    ),
+                    skill.status !== 'deprecated'
+                      ? h(
+                          'button',
+                          { type: 'button', className: 'dss-btn dss-small dss-ghost', disabled: busy === 'skills.retire', onClick: () => {
+                            if (typeof window !== 'undefined' && !window.confirm(t('skills.confirmRetire'))) return
+                            mutate('skills.retire', { scope: skill.scope, scopeKey: skill.scopeKey, name: skill.name })
+                          } },
+                          t('skills.retire'),
+                        )
+                      : null,
+                  ),
+                  expanded === skill.id
+                    ? h(
+                        'div',
+                        { className: 'dss-skill-history' },
+                        ...(data?.historyBy?.[skill.id] ?? []).map(hist =>
+                          h(
+                            'div',
+                            { className: 'dss-skill-histrow', key: hist.version },
+                            h('span', null, 'v' + hist.version),
+                            h('span', { className: 'dss-skill-histbody' }, String(hist.body ?? '').slice(0, 80)),
+                            h(
+                              'button',
+                              { type: 'button', className: 'dss-btn dss-small dss-ghost', disabled: busy === 'skills.rollback', onClick: () => mutate('skills.rollback', { scope: skill.scope, scopeKey: skill.scopeKey, name: skill.name, version: hist.version }) },
+                              t('skills.rollback', { n: hist.version }),
+                            ),
+                          ),
+                        ),
+                      )
+                    : null,
+                ),
+              ),
+            ),
       )
     }
 

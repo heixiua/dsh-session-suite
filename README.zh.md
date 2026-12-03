@@ -209,6 +209,27 @@ node tools/selftest-surface-shadow.mjs     # 就地回退标记绝不会被当�
 node tools/probe-dense-rerank.mjs          # dense 重排的实测对比（需要模型）
 ```
 
+## 1.4.0：43 条规则的可视化面板
+
+你自己的 43 条技能规则（存在 `~/.dsh/storages/dsh-session-suite/skills/`，不是 DSH 原生的 SKILL.md）之前完全看不到——只有 `skill_list` 工具能读。本版在 session-suite 面板里加了一个「技能规则」分区。
+
+**为什么不用第三方 skill manager**：那些插件（MichengAI/dsh-skills-manager 等）管理的是 DSH 原生的 `~/.dsh/skills/`，跟我们插件自己的 43 条规则是两套东西；而且你实测 MichengAI 那个和你的 DSH 版本不兼容。改自己的 client.js 反而最稳——它是手写源码，不是打包产物。
+
+### 做了什么
+
+- `lib/api.js` 新增三个 action：`skills.list`（含历史版本）、`skills.retire`、`skills.rollback`。**只读我们自己的 skill store，绝不碰 Host 的 workspace.json / sessions/**（1.1.0 事故的铁律）
+- `client.js` 面板新增「技能规则」分区：搜索过滤、卡片列表（名称/状态/版本/正文/触发词）、展开看历史、退役、回滚到任意版本
+- 设计取 `design-taste-frontend` 的纪律但不套营销结构：等边距、单一卡片风格、字重层级、hover 抬升 2px、无紫色、无装饰渐变
+- **暗色模式**：第一轮用了 5 个不存在的 theme token，`selftest-dark-mode` 当场抓到（fallback 会把深色写死成浅色），换成项目已验证的 `border-l1`/`bg-layer-1`/`label-tertiary` 后通过
+
+### 验证
+
+- `selftest-skill-ui.mjs` 8 项（含 screens 注册、i18n 双语、真实 `createRoute` 端到端读到技能）
+- `selftest-dark-mode.mjs` 4 项全过
+- 全量 71/71
+
+注意：换新版后需要**重启 DSH** 才会加载新的 client.js。
+
 ## 1.3.0：自动进化落地
 
 1.2.0 只有"模型主动提议"一条路径，没有种子、没有自动钩子——结果就是装了两天、技能库空空如也。这是我上一版的判断失误（说"等跑稳再上阶段 3"，但阶段 1 本身就没有自驱力）。

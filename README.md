@@ -423,6 +423,32 @@ memory, or export paths.
 two-layer agent-memory design, with measured numbers rather than claims — including
 the parts that are deliberately not built and why.
 
+## 1.4.0: a UI for the 43 rules
+
+Our 43 skills live in `~/.dsh/storages/dsh-session-suite/skills/` (not the
+Host's native SKILL.md skills) and were only reachable through the `skill_list`
+tool. This version adds a **Skills** section to the session-suite panel.
+
+Why not a third-party skill manager: those manage DSH's native `~/.dsh/skills/`,
+a different store, and the one you tried was incompatible with your DSH build.
+Our `client.js` is hand-written source, not a build artifact, so extending it is
+the safe path.
+
+- `lib/api.js`: `skills.list` (with history), `skills.retire`, `skills.rollback`.
+  Reads only our own skill store — never Host `workspace.json` / `sessions/`.
+- `client.js`: searchable skill cards (name/status/version/body/triggers),
+  expandable history, retire, rollback to any version.
+- Design follows `design-taste-frontend` discipline without its marketing
+  structure: equal edges, one card family, weight hierarchy, 2px hover lift,
+  no violet, no decorative gradient.
+- Dark mode: the first pass used five non-existent theme tokens; the dark-mode
+  selftest caught it (fallback would hardcode light surfaces on a dark UI).
+  Switched to verified `border-l1` / `bg-layer-1` / `label-tertiary`.
+
+Verification: `selftest-skill-ui.mjs` 8 checks (incl. real `createRoute`
+end-to-end), dark-mode 4 checks, full suite 71/71. Restart DSH to load the new
+client.js.
+
 ## 1.3.0: automatic evolution lands
 
 1.2.0 had only a "model proposes" path — no seed, no automatic hook. Result:

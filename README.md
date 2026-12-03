@@ -423,6 +423,51 @@ memory, or export paths.
 two-layer agent-memory design, with measured numbers rather than claims — including
 the parts that are deliberately not built and why.
 
+## 1.3.0: automatic evolution lands
+
+1.2.0 had only a "model proposes" path — no seed, no automatic hook. Result:
+two days installed, an empty skill store. My mistake in the last version: I said
+"wait until it's stable before phase 3", but phase 1 itself had no self-starter.
+
+**Two gaps closed:**
+
+### 1. Automatic extraction on turn/end (no timer, no model call)
+
+A `turn/end` hook reads genuine user messages (`source.kind` whitelist) and
+passes them to `lib/skill-evolve.js`:
+
+- A user correction like "必须先 X 再 Y" IS the rule — kept verbatim, no model
+  paraphrase (no cost, no drift).
+- Tool errors, runtime-context, skill-catalog, compact-checkpoint and subagent
+  reports are all filtered out. Otherwise they'd become "rules" nobody gave.
+- Every candidate still clears 1.2.0's ten gates — no privileged write path.
+- A repeated correction UPDATES the same rule (deterministic id), never piles up
+  twins.
+- Only `turn/end` triggers it; no new timer (AGENTS.md W7).
+
+### 2. One-shot backfill
+
+`tools/backfill-skills-from-memory.mjs` filtered 118 memories down to 52
+base-tier actionable rules, then stored 43 global skills through the gates. The
+skill layer no longer looks broken. It writes ONLY our own skill store — never
+Host state (workspace.json / sessions/), the lesson from losing a conversation.
+
+### One gate fix
+
+G10 (vague wording) used to reject "不要凭记忆写" — but that forbids a bad
+behaviour, which is exactly the useful rule. Vague words preceded by
+不要/禁止/别/不能 are now allowed; elsewhere still rejected.
+
+### Verification
+
+`selftest-skill-evolve.mjs` 6 checks (incl. idempotent updates),
+`selftest-skill-hook.mjs` 5 checks (incl. internal events never become rules),
+`skill-eval.mjs` 10/10 hits + 4/4 clean + 70 chars mean, full suite 69/69.
+
+**Boundary**: this is deterministic extraction, not GEPA-style mutation. Real
+evolution (generate variants → gates → eval score → replace only if strictly
+better) waits until the store has run for a while and the eval set has grown.
+
 ## 1.2.0: the skill layer (gated self-evolution, phase 1)
 
 **Position: the model proposes, the code is the only writer.** A skill is DATA —

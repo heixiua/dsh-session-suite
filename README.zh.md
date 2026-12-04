@@ -1,5 +1,21 @@
 # dsh-session-suite（会话套件）
 
+## 1.6.0：砍掉 skill 层 + 拟物化面板
+
+### 砍掉 skill 层（用户决定 C）
+独立审查 agent 裁决 FAIL：43 条 skill 从未进入任何一轮真实 AI 提示词（`buildSkillSection` 零调用；会话日志技能标记 0 次、记忆标记 365 次），eval 是自造题库。已移除 skill 代码、工具、API actions、面板分区与测试。**磁盘上的 43 条 skill 数据没删**（那是用户数据，插件不再读写）；git 历史是回滚点。
+
+### 拟物化面板
+参考 GitHub 真实设计（pudge-ui、astro-skeuomorphism-theme、input-knob、dsh-ui-liquid-glass），在现有 CSS 上做视觉隐喻，不改 JSX：
+- 统计数字 → 机械计数器（等宽、内凹底座、刻字高光）
+- 导航行 → 抽屉卡（物理底座 + 抽拉唇）
+- 按钮 → 玻璃键（高光顶边、按压行程 1.5px）
+- 选中 tab → 通电光环
+- 颜色全部走已验证的 theme token，无硬编码
+
+全量 66/66，dark-mode 4/4。
+
+
 为 [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（DSH）提供会话检查点能力：把对话
 **连同工作区文件和会话记忆一起**回滚到任意一条消息，永久删除会话，把会话导出成图片或单文件网页，
 并且维护一套**跨会话、跨工作区的长期记忆**。

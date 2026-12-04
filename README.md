@@ -1,5 +1,19 @@
 # dsh-session-suite
 
+## 1.6.0: removed the skill layer + skeuomorphic panel
+
+Removed the skill layer after an independent reviewer found it never injected
+anything into a real prompt (zero call sites; session logs showed 0 skill
+injections vs 365 memory injections). Skill code, tools, API actions, panel
+section and tests removed. The 43 skill data records on disk were NOT deleted.
+
+Panel visuals rebuilt with reference to pudge-ui / astro-skeuomorphism-theme /
+input-knob / dsh-ui-liquid-glass: mechanical counters, drawer cards, glass keys
+with press travel, powered tabs. CSS only, colours via verified theme tokens.
+
+Full suite 66/66, dark-mode 4/4.
+
+
 **By [heixiua](https://github.com/heixiua)** · [github.com/heixiua/dsh-session-suite](https://github.com/heixiua/dsh-session-suite) · MIT
 · npm: [`@heixui/dsh-session-suite`](https://www.npmjs.com/package/@heixui/dsh-session-suite)
 

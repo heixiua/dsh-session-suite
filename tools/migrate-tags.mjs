@@ -1,21 +1,12 @@
 /**
- * NOTE (2026-12-03 audit): the existing library's 49 tags are ALL accepted by
- * the current vocabulary and a dry run reports 0 changes. The real defect was
- * NEW writes bypassing normalizeTags, fixed at MemoryEngine.remember(). This
- * migration is kept only as a safety net / future escape hatch — do not run it
- * expecting a cleanup; verify with a dry run first.
- */
-/**
- * One-shot tag migration: canonicalise EXISTING tags using the controlled
- * vocabulary, WITHOUT touching entry text or any other field.
+ * One-shot tag migration safety net.
  *
- * Dry run by default. Writes ONLY our own memory store (global + workspaces),
- * never Host state. Keeps a .bak of each file before rewriting.
+ * The existing library's tags were audited on 2026-12-03: all 49 are accepted
+ * by the controlled vocabulary and a dry run reports 0 changes. The real fix
+ * was normalising at MemoryEngine.remember() (the single write point). This
+ * script stays as a future escape hatch and DRY RUNS BY DEFAULT.
  *
- * History note: direct data edits caused two incidents in this project. This
- * script therefore (a) dry-runs by default, (b) changes ONE field only, (c)
- * verifies entry count + text digests are byte-identical before/after, and
- * (d) keeps a backup next to each file.
+ * Writes only our own memory store, never Host state. Keeps a .bak per file.
  */
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -52,23 +43,18 @@ for (const file of files) {
       next.push(canonical)
       if (canonical !== t) foldedTags += 1
     }
-    if (JSON.stringify(next) !== JSON.stringify(oldTags)) {
-      e.tags = next
-      changedEntries += 1
-    }
+    if (JSON.stringify(next) !== JSON.stringify(oldTags)) { e.tags = next; changedEntries += 1 }
   }
   const afterText = (doc.entries ?? []).map(e => digest(String(e.text ?? ''))).join('|')
   if (beforeText !== afterText || (doc.entries ?? []).length !== beforeCount) {
     throw new Error(`REFUSE: entry text/count changed in ${file}`)
   }
-  console.log(`${path.basename(file)}: ${beforeCount} entries, would rewrite ${changedEntries} so far`)
+  console.log(`${path.basename(file)}: ${beforeCount} entries, changed so far: ${changedEntries}`)
   if (apply) {
     await fs.copyFile(file, `${file}.bak-tagmig-${Date.now()}`)
     await fs.writeFile(file, Buffer.from(JSON.stringify(doc, null, 2), 'utf8'))
   }
 }
-
 console.log(`\nmode: ${apply ? 'APPLY' : 'dry run'}`)
 console.log(`entries with changed tags: ${changedEntries}`)
-console.log(`tags folded to canonical:  ${foldedTags}`)
-console.log(`stopword/invalid removed:  ${removedTags}`)
+console.log(`tags folded: ${foldedTags}  invalid removed: ${removedTags}`)

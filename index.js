@@ -25,11 +25,6 @@ import { installMemory } from './lib/memory-host.js'
 import { SessionSuiteService } from './lib/service.js'
 import { stripStepTagsFromStream } from './lib/step-tag-filter.js'
 import { registerSubagentTools } from './lib/subagent-delete.js'
-import { sha256Text } from './lib/util.js'
-import { registerSkillTools } from './lib/skill-host.js'
-import { extractSkills } from './lib/skill-evolve.js'
-import { userTextsOfTurn } from './lib/skill-hook.js'
-import { SkillStore, skillsRoot } from './lib/skills.js'
 
 export const name = 'session-suite'
 
@@ -230,68 +225,8 @@ export function apply(ctx, config = {}) {
     }
   }, 'session-suite: subagent delete tools')
 
-  // Deterministic skill evolution: a user correction in a completed turn
-  // becomes a gated skill candidate. Runs on turn/end only — no timer — and
-  // reads ONLY source.kind==='user' messages, never runtime-context, skill
-  // catalogs or tool output (those would become "rules" for things nobody said).
-  ctx.effect(() => {
-    const evolveStore = new SkillStore({ root: skillsRoot(), log })
-    return ctx.on('session/event', (session, event) => {
-      if (!event || event.type !== 'turn/end') return
-      if (session?.header?.origin === 'subagent' || session?.origin === 'subagent') return
-      const sessionId = session?.id
-      const cwd = resolveCwd(ctx, session)
-      if (typeof sessionId !== 'string' || !cwd) return
-      const turn = typeof event.data?.turn === 'number' ? event.data.turn : undefined
-      if (typeof turn !== 'number') return
-      void sessionEvents(ctx, session, sessionId)
-        .then(events => userTextsOfTurn(events, turn))
-        .then(texts => {
-          if (texts.length === 0) return undefined
-          // workspaceKey must match the memory engine's derivation exactly.
-          const key = sha256Text(cwd.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()).slice(0, 16)
-          return extractSkills(evolveStore, texts, { scope: 'workspace', workspaceKey: key })
-        })
-        .then(report => {
-          if (report?.stored > 0) log(`evolved ${report.stored} skill(s) from turn ${turn} of ${sessionId}`)
-        })
-        .catch(error => log('skill evolution failed; session unaffected', error))
-    })
-  }, 'session-suite: skill evolution')
-
-  // Skill layer. A skill is DATA (text + trigger keywords), never code: the
-  // only writer is lib/skills.js after ten mechanical gates. Registered the
-  // same defensive way as the other tools — a failure here must not take the
-  // bundle down.
-  ctx.effect(() => {
-    try {
-      return registerSkillTools(ctx)
-    } catch (error) {
-      log('skill tool registration failed; continuing without it', error)
-      return () => {}
-    }
-  }, 'session-suite: skill tools')
-
   // A cold start should not leave expired bundles behind.
   void service.sweep().catch(error => log('initial sweep failed', error))
-}
-
-/**
- * Read a session's durable events through the SAME service the rest of the
- * plugin uses, rather than opening the log directly. Best effort: an unreadable
- * session simply yields no correction candidates.
- */
-async function sessionEvents(ctx, session, sessionId) {
-  const controller = ctx.get?.('sessionController')
-  if (!controller || typeof controller.events !== 'function') return []
-  try {
-    // signal is REQUIRED: sessionController.events() calls throwIfAborted on it,
-    // and passing undefined crashes the Host (see the cordis_inspect lesson).
-    const result = await controller.events({ sessionId, maxMessages: 200 }, new AbortController().signal)
-    return Array.isArray(result?.events) ? result.events : (Array.isArray(result) ? result : [])
-  } catch {
-    return []
-  }
 }
 
 /**

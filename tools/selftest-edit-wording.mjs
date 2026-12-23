@@ -1,11 +1,12 @@
 /**
- * The edit-resend dialog must describe what the code actually does.
+ * The edit/rewind wording must describe what the code actually does.
  *
- * This bundle has now shipped two "the message says X but the code does Y"
- * defects: the delete toast claimed a rewind, and this dialog claimed a branch
- * plus dropped memories when the implementation forks nothing and only trims
- * memories after the turn. Users report those as bugs because they are bugs —
- * the wording is part of the contract, so it is tested like one.
+ * This bundle has shipped "the message says X but the code does Y" defects
+ * before (a delete toast claiming a rewind, an edit dialog promising a branch
+ * when it only appended to the current session). Now the two flows are distinct:
+ * `resendTurn` appends in the same session (0.2.x fallback), while `editTurn`
+ * branches before the edited user prompt. Both sides of the contract are pinned
+ * here, together with the default conversation-only rewind guarantee.
  *
  * Usage: node tools/selftest-edit-wording.mjs
  */
@@ -26,109 +27,80 @@ function bodiesFor(key) {
   return out
 }
 
-const bodies = bodiesFor('message.editBody')
-assert.equal(bodies.length, 2, `expected an en and a zh body, found ${bodies.length}`)
+const editBodies = bodiesFor('message.editBody')
+const legacyBodies = bodiesFor('message.editLegacyBody')
+const convBodies = bodiesFor('message.rewindConversationBody')
+const fileBodies = bodiesFor('message.rewindFilesBody')
+for (const [key, bodies] of [
+  ['message.editBody', editBodies],
+  ['message.editLegacyBody', legacyBodies],
+  ['message.rewindConversationBody', convBodies],
+  ['message.rewindFilesBody', fileBodies],
+]) {
+  assert.equal(bodies.length, 2, `expected an en and a zh body for ${key}, found ${bodies.length}`)
+}
 
-// The completion toast is a SEPARATE key from the dialog body. Missing it is how
-// "已在新分支重发" survived a fix that rewrote the dialog text — so every string
-// the resend flow can show is collected and checked, not just the one that was
-// noticed.
-const allResendStrings = [
-  ...bodies,
-  ...bodiesFor('message.resendDone'),
-  ...bodiesFor('message.resendStaged'),
-  ...bodiesFor('message.edit'),
-  ...bodiesFor('message.editTitle'),
-  ...bodiesFor('message.editConfirm'),
-]
-assert.equal(
-  allResendStrings.length >= 10,
-  true,
-  `expected every resend string, collected ${allResendStrings.length}`,
-)
-checks.push('every string the resend flow can show is collected')
-
-// 1. The implementation must not fork. If this ever changes, the wording test
-//    below has to change with it — that is the point of asserting both sides.
-assert.equal(
-  service.includes('Resend happens in the SAME session'),
-  true,
-  'resend is documented as staying in the same session',
-)
-// Narrow check: look inside resendTurn for a fork call or a child id being sent
-// a prompt. `truncateConversation` legitimately returns one for delete/rewind,
-// and the comment mentions childId to explain its absence, so match on calls.
+// 1. Both resendTurn and editTurn cut the active surface IN PLACE in the same
+//    session. Neither may fork or archive. The legacy wording must not promise
+//    a branch.
 const resendStart = service.indexOf('async resendTurn(')
 const resendEnd = service.indexOf('\n  async ', resendStart + 10)
 const resendBody = service.slice(resendStart, resendEnd === -1 ? undefined : resendEnd)
-assert.equal(
-  /truncateConversation\s*\(/.test(resendBody),
-  false,
-  'resendTurn must not call truncateConversation, because that is what forks',
-)
-assert.equal(
-  /#promptInSession\(\s*result\.childId/.test(resendBody),
-  false,
-  'resendTurn must not prompt a child session',
-)
-assert.equal(
-  /#promptInSession\(\s*sessionId/.test(resendBody),
-  true,
-  'resendTurn must prompt the current session',
-)
-checks.push('the implementation does not fork')
-
-// 2. No string may promise a branch, because there is none. This covers the
-//    completion toast as well as the dialog body.
-for (const text of allResendStrings) {
+const editStart = service.indexOf('async editTurn(')
+const editEnd = service.indexOf('\n  async ', editStart + 10)
+const editBodyCode = service.slice(editStart, editEnd === -1 ? undefined : editEnd)
+for (const [name, body] of [['resendTurn', resendBody], ['editTurn', editBodyCode]]) {
+  assert.equal(/#applySurfaceRewind\(/.test(body), true, `${name} must cut via surfaceOp replace`)
+  assert.equal(/controller\.(fork|create)\(/.test(body), false, `${name} must not fork/create a session`)
+  assert.equal(/#promptInSession\(\s*sessionId/.test(body), true, `${name} must prompt the current session`)
+  assert.equal(/archiveSession|#archive\(/.test(body), false, `${name} must not archive the source session`)
+}
+for (const text of [...legacyBodies, ...bodiesFor('message.resendDone')]) {
   for (const word of ['分支', 'branch']) {
-    assert.equal(
-      text.includes(word),
-      false,
-      `no resend string may promise a branch: ${text.slice(0, 60)}`,
-    )
+    assert.equal(text.includes(word), false, `legacy resend must not promise a branch: ${text.slice(0, 60)}`)
   }
 }
-checks.push('no resend string promises a branch')
+checks.push('resendTurn and editTurn cut in place in the same session and never promise a branch')
 
-// 3. Nothing may claim memories are simply dropped, because the code trims only
-//    what was recorded after that turn.
-for (const text of allResendStrings) {
-  for (const claim of ['记忆会被丢弃', 'memories recorded during it are dropped']) {
-    assert.equal(
-      text.includes(claim),
-      false,
-      `no resend string may claim all memories are dropped: ${text.slice(0, 60)}`,
-    )
+// 2. The primary edit wording must match editTurn: in-place cut, same session,
+//    append-only log, files untouched, memory cleared after the turn.
+for (const [pattern, language] of [[/只追加/, 'zh'], [/append-only/, 'en']]) {
+  assert.equal(editBodies.some(body => pattern.test(body)), true, `${language} editBody must mention append-only`)
+}
+for (const [pattern, language] of [[/工作区文件不会有任何改动/, 'zh'], [/workspace files are (?:never|not) touched/i, 'en']]) {
+  assert.equal(editBodies.some(body => pattern.test(body)), true, `${language} editBody must state the file guarantee`)
+}
+for (const [pattern, language] of [[/当前会话内.*原地截断/, 'zh'], [/cut this conversation in place/i, 'en']]) {
+  assert.equal(editBodies.some(body => pattern.test(body)), true, `${language} editBody must describe the in-place cut`)
+}
+for (const [pattern, language] of [[/不会新建会话/, 'zh'], [/no new session/i, 'en']]) {
+  assert.equal(editBodies.some(body => pattern.test(body)), true, `${language} editBody must state no new session is created`)
+}
+for (const [pattern, language] of [[/会话记忆会被清掉/, 'zh'], [/memory recorded after this turn is cleared/i, 'en']]) {
+  assert.equal(editBodies.some(body => pattern.test(body)), true, `${language} editBody must mention memory being cleared`)
+}
+checks.push('both editBody translations describe the real in-place cut, append-only log, file guarantee, and memory')
+
+// 3. The legacy wording still states the file guarantee and append-only log.
+for (const bodies of [legacyBodies]) {
+  for (const [pattern, language] of [[/只追加/, 'zh'], [/append-only/, 'en']]) {
+    assert.equal(bodies.some(body => pattern.test(body)), true, `${language} legacy body must mention append-only`)
+  }
+  for (const [pattern, language] of [[/工作区文件不会有任何改动/, 'zh'], [/workspace files are not touched/, 'en']]) {
+    assert.equal(bodies.some(body => pattern.test(body)), true, `${language} legacy body must state the file guarantee`)
   }
 }
-checks.push('the wording does not overstate what happens to memories')
+checks.push('legacy resend wording keeps its append-only and file guarantees')
 
-// 4. Both languages must say that the log is append-only, so the old exchange
-//    stays visible. This is the single fact users were most surprised by.
-const notes = [
-  [/只追加/, 'zh'],
-  [/append-only/, 'en'],
-]
-for (const [pattern, language] of notes) {
-  assert.equal(
-    bodies.some(body => pattern.test(body)),
-    true,
-    `${language} body must mention the append-only log`,
-  )
+// 4. Rewind wording separates the default (conversation only) from the explicit
+//    file-restore option, so the default never silently promises file restore.
+for (const [pattern, language] of [[/文件不动/, 'zh'], [/Workspace files are NOT touched/, 'en']]) {
+  assert.equal(convBodies.some(body => pattern.test(body)), true, `${language} conversation rewind must state files are untouched`)
 }
-checks.push('both languages tell the user the log is append-only')
-
-// 5. Both languages must state the file guarantee, which is the thing users
-//    actually fear losing.
-for (const [pattern, language] of [[/工作区文件不会有任何改动/, 'zh'], [/workspace files are not touched/, 'en']]) {
-  assert.equal(
-    bodies.some(body => pattern.test(body)),
-    true,
-    `${language} body must state that workspace files are untouched`,
-  )
+for (const [pattern, language] of [[/快照恢复.*文件/, 'zh'], [/restores workspace files/, 'en']]) {
+  assert.equal(fileBodies.some(body => pattern.test(body)), true, `${language} file rewind must state files are restored`)
 }
-checks.push('both languages state the file guarantee')
+checks.push('default rewind promises no file changes; explicit file rewind says so')
 
 console.log(checks.map((line, index) => `  ${index + 1}. ${line}`).join('\n'))
 console.log(`\n${checks.length}/${checks.length} checks passed`)

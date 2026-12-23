@@ -1,5 +1,33 @@
 # dsh-session-suite
 
+## 1.7.0: user-message actions, in-place rewind/edit/delete
+
+Moved the primary action row from assistant messages to the user message, using
+the official `conversation.chat.user-actions` list slot declared by
+`@deepseek-ai/dsh-client-ui-chat` in DSH 0.3.0-rc.4 (rendered after the built-in
+copy button, owner props `{ messageId }`). The shipped `conversation.chat.node`
+`user` bubble renderer is untouched. On 0.2.x hosts without that slot, the
+actions fall back to `assistant-actions` via slot-capability detection.
+
+| Action | Where it lives | What it does |
+|---|---|---|
+| **Edit this message** (pencil) | User message action row | Fills the composer with that prompt; confirming cuts the old turn in the SAME session and sends the edited text. Falls back to a minimal edit dialog if the host cannot fill the composer. |
+| **Rewind conversation** (↺) | User message action row | **Default**: cuts in place before this turn and trims session memory after it. No new session, no archive, workspace files are never touched. |
+| **Rewind conversation + files** (↺ + document) | User message action row | Explicit second action: previews the files that actually changed, requires a second confirmation, then cuts in place and restores files too. File and memory restore can be undone for 10 minutes. |
+| **Delete this turn** (🗑) | Assistant action row | Removes the turn in place without touching files. No duplicate edit/rewind buttons remain under assistant messages. |
+
+Rollback, edit, and delete now shadow the active-surface tail with an in-session
+`surfaceOp replace`: no fork, no new session, and no source-session archive.
+The raw log remains append-only for audit. `rollback` takes `restoreFiles`
+(default `false`); conversation-only rollback creates no undo bundle, while an
+explicit file restore keeps a 10-minute undo bundle. A successful edit clears
+the composer so the edited text cannot be sent twice. Dangerous actions are
+disabled with a hint while the session is running or streaming, and every action
+carries `title` / `aria-label`. Automatic snapshots are skipped when the file
+tree is unchanged.
+
+Full suite 70/70, dark-mode 4/4, locale parity clean.
+
 ## 1.6.0: removed the skill layer + skeuomorphic panel
 
 Removed the skill layer after an independent reviewer found it never injected
@@ -27,8 +55,10 @@ interaction pattern of Trae's session actions.
 
 | Capability | Where it lives |
 |---|---|
-| Rewind to a message (conversation + files + memory) | ↺ button on every final assistant message, inline confirm bar above the composer |
-| Delete one turn (conversation + memory only) | 🗑 button beside ↺ |
+| Rewind conversation to a user message (conversation + memory only) | ↺ button on every user message, inline confirm bar above the composer |
+| Rewind conversation + files (explicit second confirmation) | ↺ + document button on every user message; preview lists snapshot and paths |
+| Edit and resend a user message (in place) | Pencil button on every user message; composer refill + confirm bar |
+| Delete one turn (conversation + memory only) | 🗑 button on the assistant turn tail |
 | Delete a chosen run of turns | Session menu → **Delete part of the conversation**, with a turn picker |
 | Delete a session permanently | Session menu → **Delete session** (confirmation dialog) |
 | Share a chosen range | Session menu → **Share**: pick turns, then Image / Web page / Markdown / JSON / copy text |
@@ -54,14 +84,14 @@ Full detail — scoring formula, thresholds, lifecycle, commands, storage layout
 
 | Action | Conversation | Memory | Workspace files |
 |---|---|---|---|
-| Rewind (↺) | cut at the message | trimmed to that point | **restored** to that turn's snapshot |
+| Rewind conversation (↺) | cut just before the chosen user message | trimmed to that boundary | **untouched** |
+| Rewind conversation + files | cut just before the chosen user message | trimmed to that boundary | **restored** to the named snapshot (second confirmation) |
+| Edit and resend (pencil) | cut the old turn in place, send edited prompt | trimmed to that boundary | untouched |
 | Delete a turn (🗑) | the prompt, the reply, and the steps between them | trimmed to that point | untouched |
 | Delete part of the conversation | cut at the first selected turn (its prompt included) | trimmed to that point | untouched |
 | Delete session | removed from disk | removed | untouched (the folder stays) |
 
-Only a rewind puts files back; every other delete leaves the working tree exactly as it is. A session log is
-append-only, so "cut" always means "keep the prefix and retire the original" — the turns after a removed range go
-with it.
+Only the explicit "rewind conversation + files" puts files back; every other action leaves the working tree exactly as it is. The session log stays append-only; "cut" shadows the old tail with an in-session `surfaceOp replace`, without deleting the raw log, forking a session, or archiving the source.
 
 ### Sharing
 
@@ -137,17 +167,24 @@ Install once, then reload the page. The bundle registers a single Host row (`ses
 ## How a rewind works
 
 DSH's session log is append-only and is the only source of truth, so a rewind cannot delete events. The suite
-implements it as an atomic three-part operation:
+implements it as an atomic operation:
 
-1. **Protect** — capture a temporary *undo* snapshot of the workspace and the memory ledger (10-minute TTL).
+1. **Protect** — record a temporary *undo* bundle of the memory ledger (10-minute TTL). A pre-rollback
+   workspace snapshot is captured only when `restoreFiles: true` was explicitly requested.
 2. **Conversation** — `sessionController.fork({ sessionId, atSeq })` copies the exact event prefix into a new
-   session (inclusive boundary, same `cwd`, same agent preset).
-3. **Files** — restore the checkpoint recorded for that turn: changed files are rewritten, files the session
-   created afterwards are removed, and files that existed before the session are never touched.
-4. **Memory** — trim memory entries observed after the target sequence.
+   session (inclusive boundary, same `cwd`, same agent preset). For a **user message** target, `atSeq` is the
+   message *before* that turn's prompt, so the prompt and its output are both dropped; for the first turn a
+   fresh empty session is created instead.
+3. **Files (opt-in)** — only with the explicit "conversation + files" confirmation: `rollback.preview` names
+   the checkpoint and tracked paths first, then the recorded checkpoint is restored (changed files rewritten,
+   files created afterwards removed, pre-session files never touched).
+4. **Memory** — trim memory entries observed after the boundary sequence and carry the surviving entries into
+   the child.
 5. **Retire** — archive the source session (hidden from the sidebar, log kept) so nothing is destroyed.
 
-`Undo` reverses all of it: files, memory, the archived session, and the forked child.
+`Undo` reverses the conversation, memory, and archived session; when files were restored, it also restores the
+pre-rollback file snapshot. Conversation-only rewinds never write to the workspace, so their undo never does
+either.
 
 ## Snapshots on disk
 
@@ -206,7 +243,9 @@ real DSH home.
 
 ```bash
 node tools/selftest.mjs                       # snapshots, ignore rules, restore, pruning
-node tools/selftest-rollback.mjs              # rollback, undo, delete-message, share, permanent delete
+node tools/selftest-rollback.mjs              # default vs file rollback, preview, undo, delete-message, share
+node tools/selftest-edit-turn.mjs             # editTurn branch, undo, failure rollback, API forwarding
+node tools/selftest-user-actions.mjs          # runtime slot wiring, guard, composer edit, 0.2.x fallback
 node tools/selftest-memory.mjs                # scoring, decay, clustering, rules
 node tools/selftest-memory-scope.mjs          # model fallback chain, workspace isolation
 node tools/selftest-workspace-registry.mjs    # workspace registry, automatic maintenance
@@ -1154,11 +1193,11 @@ See `docs/memory-architecture.md` for the measured effect and
 
 * Rewinding does not rewrite the durable log; it forks at the target message and archives the old session. That
   is the only shape the append-only log supports, and it is what makes undo possible at all.
-* **Edit-and-resend appends, it does not replace.** The edited question is sent as a new turn in the same
-  session; the original question and its reply stay in the history above. This is a property of the append-only
-  log, not a shortcut: a plugin cannot erase events that were already written. Products like Doubao or ChatGPT can
-  replace a message in place because they own a mutable message table. If you need the old exchange to actually
-  disappear, use rewind (which forks) instead — it has that behaviour, at the cost of a new session.
+* **Edit-and-resend branches; it does not replace in place.** On 0.3.0-rc.4 the edited user prompt forks just
+  before that turn and sends the edited text in the child, while the original exchange is archived (with a
+  10-minute undo bundle). The append-only log cannot erase events that were already written, so the old exchange
+  stays as an archived branch rather than disappearing from disk. On 0.2.x, where the user-actions slot is
+  absent, the fallback edit dialog uses `resendTurn`, which appends a new turn in the same session.
 * **Tags are normalised, not taken verbatim.** Spellings of the same domain fold together (`DSH` → `dsh`,
   `踩坑` → `错误教训`), and words that name this plugin's own UI (`快照`, `删除`) are dropped rather than stored,
   because a tag nobody can filter by is worse than no tag. New domains are still accepted.

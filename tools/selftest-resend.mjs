@@ -23,14 +23,53 @@ const store = new CheckpointStore({ root })
 /** Build a minimal event list: two turns, each with a user prompt and a reply. */
 const EVENTS = [
   { type: 'turn/start', seq: 1, data: { turn: 1 } },
-  { type: 'user/message', seq: 2, data: { id: 'm1', source: { kind: 'user' }, content: [{ type: 'text', text: '第一轮的问题' }] } },
-  { type: 'assistant/message', seq: 3, data: { turn: 1, message: { id: 'a1', content: [{ type: 'text', text: '第一轮的回答' }] } } },
+  { type: 'user/message', seq: 2, surfaceOp: 'append', data: { id: 'm1', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第一轮的问题' }] } },
+  { type: 'assistant/message', seq: 3, surfaceOp: 'append', data: { turn: 1, message: { id: 'a1', role: 'assistant', content: [{ type: 'text', text: '第一轮的回答' }] } } },
   { type: 'turn/end', seq: 4, data: { turn: 1, reason: { kind: 'completed' } } },
   { type: 'turn/start', seq: 5, data: { turn: 2 } },
-  { type: 'user/message', seq: 6, data: { id: 'm2', source: { kind: 'user' }, content: [{ type: 'text', text: '第二轮的问题' }] } },
-  { type: 'assistant/message', seq: 7, data: { turn: 2, message: { id: 'a2', content: [{ type: 'text', text: '第二轮的失败回答' }] } } },
+  { type: 'user/message', seq: 6, surfaceOp: 'append', data: { id: 'm2', role: 'user', source: { kind: 'user' }, content: [{ type: 'text', text: '第二轮的问题' }] } },
+  { type: 'assistant/message', seq: 7, surfaceOp: 'append', data: { turn: 2, message: { id: 'a2', role: 'assistant', content: [{ type: 'text', text: '第二轮的失败回答' }] } } },
   { type: 'turn/end', seq: 8, data: { turn: 2, reason: { kind: 'error', error: { message: 'boom', code: 'SERVER' } } } },
 ]
+
+/**
+ * Minimal live Session fake with a surface node list that supports replace.
+ *
+ * @param {any[]} events durable events (mutated on append)
+ * @returns {any} live session + agent
+ */
+function liveWith(events) {
+  const log = structuredClone(events)
+  const nodes = log.filter(event => event.surfaceOp === 'append').map(event => event.seq)
+  let nextSeq = Math.max(...log.map(event => event.seq || 0)) + 1
+  const session = {
+    surface: { nodes },
+    derived: [],
+    derivedNodes: 0,
+    derivedGeneration: 1,
+    eventAt: seq => log.find(event => event.seq === seq),
+    append(type, data, options = {}) {
+      const seq = nextSeq
+      nextSeq += 1
+      const event = { type, seq, data, surfaceOp: options.surfaceOp }
+      if (Array.isArray(options.sourceEventSeqs)) event.sourceEventSeqs = [...options.sourceEventSeqs]
+      log.push(event)
+      const op = options.surfaceOp
+      if (op && typeof op === 'object' && op.op === 'replace') {
+        const startIdx = nodes.indexOf(op.startSeq)
+        const endIdx = nodes.indexOf(op.endSeq, startIdx)
+        assert.ok(startIdx >= 0 && endIdx >= startIdx, 'fake live session expected an active span')
+        nodes.splice(startIdx, endIdx - startIdx + 1, seq)
+      } else {
+        nodes.push(seq)
+      }
+      return event
+    },
+    deriveMessages: () => [],
+  }
+  const agent = { session, phase: { kind: 'idle' }, requestHeaderLogged: true, requestSurfaceGeneration: 1, frozenMessages: new Set() }
+  return { log, session, agent }
+}
 
 /**
  * @param {any[]} events durable events
@@ -41,11 +80,12 @@ function ctxWith(events, options = {}) {
   const forks = []
   const prompts = []
   const memoryTrimCalls = []
+  const live = liveWith(events)
   return {
     get(name) {
       if (name === 'sessionController') {
         return {
-          inspect: async sessionId => ({ meta: { id: sessionId, cwd: 'D:\\ws' }, events }),
+          inspect: async sessionId => ({ meta: { id: sessionId, cwd: 'D:\\ws' }, events: live.log }),
           fork: async request => {
             forks.push(request)
             return { sessionId: 'forked-session' }
@@ -59,6 +99,8 @@ function ctxWith(events, options = {}) {
           },
         }
       }
+      if (name === 'sessions') return { get: id => (id === 'source-session' ? live.session : undefined) }
+      if (name === 'agents') return { get: id => (id === 'source-session' ? live.agent : undefined) }
       if (name === 'workspaceRegistry' || name === 'workspaceController') {
         return { archiveSession: async () => {}, unarchiveSession: async () => {} }
       }
@@ -68,6 +110,7 @@ function ctxWith(events, options = {}) {
     forks,
     prompts,
     memoryTrimCalls,
+    live,
   }
 }
 
@@ -112,10 +155,12 @@ function serviceWith(ctx) {
   assert.equal(ctx.prompts[0].request.mode, 'queue')
   assert.equal(ctx.forks.length, 0, 'resend must never fork')
   assert.equal(result.filesUntouched, true, 'retrying must never restore files')
+  assert.equal(result.revertedInPlace, true, 'resend cuts the old tail in the same session')
+  assert.deepEqual(result.surfaceCut.shadowed, [6, 7], 'old prompt and rejected reply are shadowed')
   assert.equal(ctx.memoryTrimCalls.length, 1, 'the memories recorded by that turn must be dropped')
   assert.equal(ctx.memoryTrimCalls[0].sessionId, 'source-session', 'trim must target the current session')
-  assert.equal(ctx.memoryTrimCalls[0].bound, 5, 'trim must cut just before the prompt (seq 6)')
-  checks.push('retry resends in the current session without forking')
+  assert.equal(ctx.memoryTrimCalls[0].bound, 3, 'trim keeps everything through the previous message (seq 3)')
+  checks.push('retry cuts in place and resends in the current session without forking')
 }
 
 // 2. Stage mode does NOT send and does NOT fork.
@@ -195,19 +240,24 @@ function serviceWith(ctx) {
 //     Host refused. Mutation testing is what exposed that this case was untested.
 {
   const ctx = ctxWith(EVENTS)
+  const live = ctx.live
   // Replace the controller's prompt with one that answers "not accepted".
   ctx.get = name =>
     name === 'sessionController'
       ? {
-          inspect: async sessionId => ({ meta: { id: sessionId, cwd: 'D:\\ws' }, events: EVENTS }),
+          inspect: async sessionId => ({ meta: { id: sessionId, cwd: 'D:\\ws' }, events: live.log }),
           fork: async () => ({ sessionId: 'forked-session' }),
           create: async () => ({ sessionId: 'blank-session' }),
           list: async () => ({ items: [] }),
           prompt: async () => ({ accepted: false }),
         }
-      : name === 'workspaceRegistry' || name === 'workspaceController'
-        ? { archiveSession: async () => {}, unarchiveSession: async () => {} }
-        : undefined
+      : name === 'sessions'
+        ? { get: id => (id === 'source-session' ? live.session : undefined) }
+        : name === 'agents'
+          ? { get: id => (id === 'source-session' ? live.agent : undefined) }
+          : name === 'workspaceRegistry' || name === 'workspaceController'
+            ? { archiveSession: async () => {}, unarchiveSession: async () => {} }
+            : undefined
   const service = serviceWith(ctx)
   await assert.rejects(
     () => service.resendTurn({ sessionId: 'source-session', turn: 2 }),

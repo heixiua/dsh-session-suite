@@ -3,9 +3,10 @@
  *
  * Adds, on top of the shipped Web UI:
  *
- *   sidebar.workspaces.session.menu.item   share rows + a destructive delete row
- *   conversation.chat.assistant-actions    rewind / delete-message actions
- *   conversation.input.dock                the inline "rewind here?" confirm bar
+ *   sidebar.workspaces.session.menu.item   share / delete-segment / delete rows
+ *   conversation.chat.user-actions         edit / rewind conversation / rewind + files
+ *   conversation.chat.assistant-actions    delete-message action (+ 0.2.x fallback)
+ *   conversation.input.dock                the inline confirm / edit bar
  *   shell.overlay                          the delete-session dialog and toasts
  *   settings.section                       the snapshot / memory manager page
  *
@@ -92,30 +93,41 @@ window.__ModuleLoader__.load({
         'menu.shareCopied': 'Conversation copied to the clipboard',
         'menu.shareFailed': 'Could not export this session',
         'menu.shareEmpty': 'This session has no messages to share yet',
-        'message.rewind': 'Rewind to this step',
-        'message.rewindTitle': 'Rewind to this step?',
-        'message.rewindBody':
-          'Restores the workspace files and session memory saved for this step, forks the conversation up to this message, and archives the current session. An undo snapshot is kept for 10 minutes.',
-        'message.rewindConfirm': 'Rewind',
-        'message.rewinding': 'Rewinding…',
-        'message.rewindDone': 'Rewound to this step',
-        'message.rewindFailed': 'Could not rewind this session',
-        'message.resend': 'Resend this turn',
-        'message.resendTitle': 'Resend this turn?',
-        'message.resendBody':
-          'The question will be asked again in a new branch of this conversation, so the model answers from scratch instead of building on the reply you are rejecting. The current conversation stays as a branch, and workspace files are not touched.',
-        'message.resendConfirm': 'Resend',
-        'message.resending': 'Resending…',
-        'message.resendDone': 'Resent as a new turn',
-        'message.resendStaged': 'Prompt staged for editing',
-        'message.resendFailed': 'Could not resend this turn',
-        'message.edit': 'Edit and resend',
+        'message.edit': 'Edit this message',
         'message.editTitle': 'Edit and resend',
         'message.editBody':
-          'Change what you asked; it is sent as a new turn in this same conversation. Memories recorded after that turn are cleared, and workspace files are not touched. Note: the DSH log is append-only, so the original question and its reply stay in the history above rather than being deleted.',
-        'message.editConfirm': 'Resend edited',
-        'message.undo': 'Undo this rewind',
-        'message.undoDone': 'Rewind undone',
+          'The original text is filled into the composer. Confirm to cut this conversation in place just before this message and send the edited version in the SAME session: no new session is created, no session is archived, and no sidebar row is added. Workspace files are never touched; session memory recorded after this turn is cleared. The raw append-only log still holds the old events, but they are shadowed from the model and the chat view.',
+        'message.editLegacyBody':
+          'Change what you asked; it is sent as a new turn in this same conversation. Memories recorded after that turn are cleared, and workspace files are not touched. The old exchange is removed from the active conversation in place. The raw append-only log still keeps the old events, but they are shadowed from the model and the chat view.',
+        'message.editDialogHint': 'The composer is unavailable, so edit the text here.',
+        'message.editConfirm': 'Send edited',
+        'message.editSending': 'Sending…',
+        'message.editDone': 'Edited and sent in this session',
+        'message.editFailed': 'Could not edit and resend this message',
+        'message.editStaged': 'Edit this message',
+        'message.editComposerHint': 'Edit the text in the composer above, then confirm. The cut happens in this same session; workspace files are untouched.',
+        'message.resendDone': 'Resent in this session',
+        'message.rewindConversation': 'Rewind conversation',
+        'message.rewindConversationTitle': 'Rewind conversation to this message?',
+        'message.rewindConversationBody':
+          'Cuts the active conversation in place just before this message and trims the session memory recorded after it. Workspace files are NOT touched. No fork or archived session is created; the cut cannot be undone (the raw log keeps the old events for audit).',
+        'message.rewindConversationConfirm': 'Rewind conversation',
+        'message.rewindFiles': 'Rewind conversation + files',
+        'message.rewindFilesTitle': 'Restore workspace files as well?',
+        'message.rewindFilesBody':
+          'This also restores workspace files from the snapshot shown below; files changed or created after it can be overwritten or removed. Conversation cutting is in place and cannot be undone; a pre-rollback file snapshot is kept for 10 minutes so the files and memory can be undone.',
+        'message.rewindFilesConfirm': 'Rewind and restore files',
+        'message.rewindFilesSnapshot': 'Snapshot: {label} (turn {turn})',
+        'message.rewindFilesPaths': 'Files that will change: {paths}',
+        'message.rewindFilesMore': '…and {n} more files',
+        'message.rewindFilesNoSnapshot': 'No checkpoint was recorded before this turn; no files will be restored.',
+        'message.rewindFilesNoChanges': 'Snapshot matches the current workspace; no files will change.',
+        'message.rewinding': 'Rewinding…',
+        'message.rewindDone': 'Conversation rewound',
+        'message.rewindFilesDone': 'Conversation and files rewound',
+        'message.rewindFailed': 'Could not rewind this session',
+        'message.busyHint': 'This session is running — stop it before editing or rewinding.',
+        'message.undoDone': 'Files and memory restored',
         'message.delete': 'Delete this turn',
         'message.deleteTitle': 'Delete this turn?',
         'message.deleteBody':
@@ -170,7 +182,7 @@ window.__ModuleLoader__.load({
         'settings.undoBundles': 'Undo bundles',
         'settings.undoBundle': 'Rollback at turn {turn}',
         'settings.undoRestore': 'Undo rollback',
-        'settings.undoHint': 'Available for 10 minutes after a rollback.',
+        'settings.undoHint': 'Available for 10 minutes after a rollback that restored files; restores files and memory only.',
         'settings.memory': 'Session memory',
         'settings.memoryEmpty': 'Nothing remembered in this session yet.',
         'settings.memoryAdd': 'Add memory',
@@ -438,33 +450,44 @@ window.__ModuleLoader__.load({
         'menu.shareCopied': '对话已复制到剪贴板',
         'menu.shareFailed': '会话导出失败',
         'menu.shareEmpty': '这个会话还没有可分享的消息',
-        'message.rewind': '回滚到此步骤',
-        'message.rewindTitle': '确定要回滚到此步骤并重新开始吗？',
-        'message.rewindBody':
-          '会把工作区文件和会话记忆恢复到这一步，并把对话分叉到这条消息，同时归档当前会话。撤销快照保留 10 分钟。',
-        'message.rewindConfirm': '确认回滚',
-        'message.rewinding': '正在回滚…',
-        'message.rewindDone': '已回滚到此步骤',
-        'message.rewindFailed': '回滚失败',
-        'message.resend': '重发这一轮',
-        'message.resendTitle': '确定要重发这一轮吗？',
-        'message.resendBody':
-          '会在当前对话的一个新分支里重新提问，让模型从头回答，而不是在你已否定的回答上继续。当前对话会保留为分支，工作区文件不会有任何改动。',
-        'message.resendConfirm': '重发',
-        'message.resending': '正在重发…',
-        'message.resendDone': '已作为新一轮重发',
-        'message.resendStaged': '已填入输入框，可先修改再发送',
-        'message.resendFailed': '重发失败',
-        'message.edit': '编辑并重发',
-        'message.editTitle': '编辑并重发',
+        'message.edit': '重新编辑这条提问',
+        'message.editTitle': '编辑并重新发送',
         'message.editBody':
-          '修改你原本的提问，改完后会作为新的一轮直接发在当前会话里。那一轮之后记录的会话记忆会被清掉，工作区文件不会有任何改动。注意：DSH 的对话记录是只追加的，所以原来的提问和回答仍会留在上面的历史里，不会被删除。',
-        'message.editConfirm': '重发修改后的提问',
-        'message.undo': '撤销本次回滚',
-        'message.undoDone': '已撤销回滚',
+          '会把这条提问的原文回填到输入框，确认后在当前会话内原地截断这条消息之前的对话，把修改后的提问直接发在同一会话里：不会新建会话、不会归档原会话、不会新增侧栏条目。工作区文件不会有任何改动；这一轮之后记录的会话记忆会被清掉。DSH 的原始日志是只追加的，旧事件仍留在日志里，但在模型上下文和聊天视图中会被遮蔽。',
+        'message.editLegacyBody':
+          '修改你原本的提问，改完后会作为新的一轮直接发在当前会话里。那一轮之后记录的会话记忆会被清掉，工作区文件不会有任何改动。旧对话会原地从当前活动对话中移除。原始日志是只追加的，旧事件仍保留备查，但在模型上下文和聊天视图中会被遮蔽。',
+        'message.editDialogHint': '当前无法直接回填输入框，请在此处编辑。',
+        'message.editConfirm': '发送修改后的提问',
+        'message.editSending': '正在发送…',
+        'message.editDone': '已在当前会话重新编辑并发送',
+        'message.editFailed': '重新编辑失败',
+        'message.editStaged': '重新编辑这条提问',
+        'message.editComposerHint': '在上方输入框改好后确认；截断在当前会话内完成，工作区文件不动。',
+        'message.resendDone': '已在当前会话重发',
+        'message.rewindConversation': '回滚对话',
+        'message.rewindConversationTitle': '回滚对话到这条提问？',
+        'message.rewindConversationBody':
+          '在当前会话内原地截断这条消息之前的对话，并清理之后记录的会话记忆；工作区文件不动。不会新建分支或归档会话；对话截断不可撤销（原始日志仍保留旧事件备查）。',
+        'message.rewindConversationConfirm': '回滚对话',
+        'message.rewindFiles': '回滚对话+文件',
+        'message.rewindFilesTitle': '是否同时恢复工作区文件？',
+        'message.rewindFilesBody':
+          '按快照恢复下面列出的文件，之后改动可能被覆盖；对话截断在当前会话内完成且不可撤销，10 分钟内可撤销文件与记忆的恢复。',
+        'message.rewindFilesConfirm': '确认回滚并恢复文件',
+        'message.rewindFilesSnapshot': '快照：{label}（第 {turn} 轮）',
+        'message.rewindFilesPaths': '将改动以下文件：{paths}',
+        'message.rewindFilesMore': '…等共 {n} 个文件',
+        'message.rewindFilesNoSnapshot': '这一轮之前没有可用快照，不会恢复任何文件。',
+        'message.rewindFilesNoChanges': '快照与当前工作区一致，没有文件需要改动。',
+        'message.rewinding': '正在回滚…',
+        'message.rewindDone': '对话已回滚',
+        'message.rewindFilesDone': '对话与文件已回滚',
+        'message.rewindFailed': '回滚失败',
+        'message.busyHint': '会话正在运行，请先停止再编辑或回滚。',
+        'message.undoDone': '已恢复回滚前的文件与记忆',
         'message.delete': '删除这一轮',
         'message.deleteTitle': '确定要删除这一轮吗？',
-        'message.deleteBody': '这一轮的提问、回答，以及中间的过程说明都会从会话中移除。只清理对话记录与会话记忆，工作区文件不会有任何改动。',
+        'message.deleteBody': '移除这一轮提问、回答与过程记录；文件不动。',
         'message.deleteConfirm': '删除',
         'message.deleteDone': '已删除这一轮',
         'message.deleteFailed': '删除消息失败',
@@ -515,7 +538,7 @@ window.__ModuleLoader__.load({
         'settings.undoBundles': '撤销包',
         'settings.undoBundle': '第 {turn} 轮的回滚',
         'settings.undoRestore': '撤销回滚',
-        'settings.undoHint': '回滚后 10 分钟内可撤销。',
+        'settings.undoHint': '仅在同时恢复文件时保留 10 分钟；撤销只恢复文件与记忆，对话截断不恢复。',
         'settings.memory': '会话记忆',
         'settings.memoryEmpty': '这个会话还没有记录记忆。',
         'settings.memoryAdd': '新增记忆',
@@ -885,6 +908,15 @@ window.__ModuleLoader__.load({
 
     const Icons = {
       rewind: () => icon([h('path', { key: 'a', d: 'M3.2 8a4.8 4.8 0 1 0 1.5-3.5' }), h('path', { key: 'b', d: 'M2.6 2.4v3h3' })]),
+      // Rewind arrow plus a small document: the explicit "also restore files"
+      // option, visually distinct from the conversation-only rewind.
+      rewindFiles: () =>
+        icon([
+          h('path', { key: 'a', d: 'M2.6 6.4a4.4 4.4 0 1 0 1.4-3.2' }),
+          h('path', { key: 'b', d: 'M2.1 1.9v2.8h2.8' }),
+          h('path', { key: 'c', d: 'M9.2 8.4h3.4l2 2v3.2a.8.8 0 0 1-.8.8H9.2a.8.8 0 0 1-.8-.8V9.2a.8.8 0 0 1 .8-.8z' }),
+          h('path', { key: 'd', d: 'M12.6 8.4v2h2' }),
+        ]),
       // A pencil, not a circular arrow: this edits the user's question, it does
       // not repeat or restore anything. The circle was confusing in the action
       // row, where rewind already uses a circular arrow.
@@ -994,20 +1026,66 @@ window.__ModuleLoader__.load({
 .dss-action:active { transform: translateY(1px) scale(.97); }
 .dss-action:disabled { opacity: .4; cursor: progress; }
 
+/* Message action rows follow the shipped icon chrome: same 28px target,
+   15px glyph, theme-driven hover/focus, and touch-visible resting state. */
+.dss-msg-action {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: calc(28px + var(--dsh-content-font-delta, 0px));
+  height: calc(28px + var(--dsh-content-font-delta, 0px));
+  padding: 6px; border: 0; border-radius: var(--dsw-radius-sm);
+  background: transparent; color: var(--dsw-alias-label-tertiary); cursor: pointer;
+  transition: background var(--dss-move-fast), color var(--dss-move-fast);
+}
+.dss-msg-action svg {
+  width: calc(15px + var(--dsh-content-font-delta, 0px));
+  height: calc(15px + var(--dsh-content-font-delta, 0px));
+  flex: none;
+}
+@media (hover: hover) {
+  .dss-msg-action:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover);
+    color: var(--dsw-alias-label-secondary);
+  }
+  .dss-msg-action.dss-danger:hover:not(:disabled) {
+    background: var(--dsw-alias-interactive-bg-hover-danger);
+    color: var(--dsw-alias-state-error-primary);
+  }
+}
+.dss-msg-action:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px;
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-secondary);
+}
+.dss-msg-action:disabled { opacity: .45; cursor: not-allowed; }
+.dss-msg-action-wrap { display: inline-flex; align-items: center; }
+@media (hover: none) {
+  .dss-msg-action:disabled { opacity: .6; }
+}
+
 /* ---- inline confirmation banner ------------------------------------ */
 .dss-banner {
-  display: flex; gap: 12px; align-items: flex-start;
-  margin: 0 0 12px; padding: 14px 16px; border-radius: var(--dss-radius);
+  display: flex; gap: 8px; align-items: center;
+  width: fit-content; max-width: min(100%, 660px);
+  margin: 0 auto 8px; padding: 8px 10px; border-radius: 12px;
   background: var(--dsw-alias-bg-layer-2);
   border: 1px solid var(--dss-edge); border-left: 3px solid var(--dsw-alias-brand-primary);
-  color: var(--dsw-alias-label-primary); font-size: 13px; line-height: 20px;
+  box-shadow: 0 4px 14px var(--dss-shadow-inset);
+  color: var(--dsw-alias-label-primary); font-size: 12px; line-height: 18px;
 }
-.dss-banner-icon { color: var(--dsw-alias-brand-primary); margin-top: 1px; }
-.dss-banner-main { flex: 1 1 auto; min-width: 0; display: flex; gap: 10px; }
-.dss-banner-text { display: flex; flex-direction: column; gap: 4px; }
-.dss-banner-title { font-size: 13.5px; font-weight: 600; }
-.dss-banner-body { color: var(--dsw-alias-label-secondary); line-height: 1.55; }
-.dss-banner-actions { display: flex; gap: 8px; align-items: center; flex: none; }
+.dss-banner-icon { color: var(--dsw-alias-brand-primary); flex: none; display: inline-flex; }
+.dss-banner-main { flex: 1 1 auto; min-width: 0; display: flex; gap: 7px; align-items: flex-start; }
+.dss-banner-text { display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.dss-banner-title { font-size: 12.5px; font-weight: 600; line-height: 18px; }
+.dss-banner-body { color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.45; }
+.dss-banner-actions { display: flex; gap: 6px; align-items: center; flex: none; margin-left: 4px; }
+.dss-banner .dss-btn.dss-small { height: 26px; padding: 0 9px; font-size: 11.5px; }
+.dss-banner-preview {
+  max-height: 88px; overflow-y: auto; margin-top: 4px; padding: 5px 7px;
+  border-radius: var(--dss-radius-s); background: var(--dsw-alias-bg-layer-1);
+  color: var(--dsw-alias-label-secondary); font-size: 11.5px; line-height: 1.45;
+  word-break: break-all;
+}
+.dss-banner-preview-title { font-weight: 600; color: var(--dsw-alias-label-primary); }
 
 /* ---- one button family --------------------------------------------- */
 .dss-btn {
@@ -2575,83 +2653,182 @@ window.__ModuleLoader__.load({
 
     // ------------------------------------------------------- message actions
 
-    function RewindAction(props) {
-      const { messageId, sessionId } = props
-      const t = props.t
-      const start = useCallback(
-        mode => {
-          pending.set({ key: `${sessionId}:${messageId}:${mode}`, mode, sessionId, messageId, t })
+    /**
+     * Read the live running/streaming state for the message's session.
+     *
+     * Both hooks are session-scoped selectors, so a row only re-renders when the
+     * running flag or the input submit phase actually changes — no DOM scan and
+     * no full-transcript re-render.
+     */
+    function useActionGuard(props) {
+      const running = typeof props.useSessionStatus === 'function'
+        ? props.useSessionStatus(map => Boolean(map?.get(props.sessionId)?.running))
+        : false
+      const phase = typeof props.useInput === 'function'
+        ? props.useInput(state => state?.phase)
+        : 'plain'
+      return { busy: running === true || (phase !== undefined && phase !== 'plain') }
+    }
+
+    function ActionButton({ icon, label, title, className, disabled, hint, onClick }) {
+      const button = h(
+        'button',
+        {
+          type: 'button',
+          className: 'dss-action dss-msg-action' + (className ? ` ${className}` : ''),
+          title: disabled ? hint : (title ?? label),
+          'aria-label': label,
+          'aria-disabled': disabled || undefined,
+          disabled,
+          onClick,
         },
-        [messageId, sessionId, t],
+        icon,
       )
+      // Native disabled buttons do not deliver mouse events, so the wrapper
+      // carries the tooltip explaining why the action is unavailable.
+      return disabled && hint
+        ? h('span', { className: 'dss-msg-action-wrap', title: hint }, button)
+        : button
+    }
+
+    function startPending(mode, sessionId, messageId, t) {
+      pending.set({ key: `${sessionId}:${messageId}:${mode}`, mode, sessionId, messageId, t })
+    }
+
+    /**
+     * User-message actions, rendered by the official `conversation.chat.user-actions`
+     * list slot after the copy button (0.3.0-rc.4). We deliberately do NOT touch
+     * the `user` key of `conversation.chat.node`: the shipped bubble renderer owns
+     * that seat, and replacing it would put every user message at risk.
+     */
+    function UserEditAction(props) {
+      const { messageId, sessionId, t } = props
+      const { busy } = useActionGuard(props)
+      const canComposer = typeof props.inputActions?.setDraft === 'function' && typeof props.useInput === 'function'
+      const onClick = useCallback(async () => {
+        if (busy) {
+          notify(t('message.busyHint'), 'error')
+          return
+        }
+        // On 0.2.x the assistant row hands us an assistant message id and the
+        // composer edit path is unavailable; the dialog uses resendTurn there.
+        if (props.legacy || !canComposer) {
+          dialog.set({
+            key: `${sessionId}:edit:${messageId}`,
+            mode: 'edit-resend',
+            sessionId,
+            messageId,
+            legacy: props.legacy === true,
+            t,
+          })
+          return
+        }
+        try {
+          const data = await call({ action: 'resendTurn.preview', sessionId, messageId })
+          props.inputActions.setDraft(data.prompt)
+          startPending('edit', sessionId, messageId, t)
+        } catch (failure) {
+          notify(failure?.message ?? t('message.editFailed'), 'error')
+          dialog.set({
+            key: `${sessionId}:edit:${messageId}`,
+            mode: 'edit-resend',
+            sessionId,
+            messageId,
+            legacy: false,
+            t,
+          })
+        }
+      }, [busy, canComposer, messageId, props.inputActions, props.legacy, sessionId, t])
+      return h(ActionButton, {
+        icon: h(Icons.edit, null),
+        label: t('message.edit'),
+        title: t('message.edit'),
+        disabled: busy,
+        hint: t('message.busyHint'),
+        onClick,
+      })
+    }
+
+    function UserRewindConversationAction(props) {
+      const { messageId, sessionId, t } = props
+      const { busy } = useActionGuard(props)
+      return h(ActionButton, {
+        icon: h(Icons.rewind, null),
+        label: t('message.rewindConversation'),
+        title: t('message.rewindConversation'),
+        disabled: busy,
+        hint: t('message.busyHint'),
+        onClick: () => {
+          if (busy) {
+            notify(t('message.busyHint'), 'error')
+            return
+          }
+          startPending('rewind', sessionId, messageId, t)
+        },
+      })
+    }
+
+    function UserRewindFilesAction(props) {
+      const { messageId, sessionId, t } = props
+      const { busy } = useActionGuard(props)
+      return h(ActionButton, {
+        icon: h(Icons.rewindFiles, null),
+        label: t('message.rewindFiles'),
+        title: t('message.rewindFiles'),
+        className: 'dss-danger',
+        disabled: busy,
+        hint: t('message.busyHint'),
+        onClick: () => {
+          if (busy) {
+            notify(t('message.busyHint'), 'error')
+            return
+          }
+          startPending('rewind-files', sessionId, messageId, t)
+        },
+      })
+    }
+
+    /** Assistant row keeps only the delete-turn action; no duplicate edit/rewind. */
+    function DeleteTurnAction(props) {
+      const { messageId, sessionId, t } = props
+      const { busy } = useActionGuard(props)
+      return h(ActionButton, {
+        icon: h(Icons.trash, null),
+        label: t('message.delete'),
+        title: t('message.delete'),
+        className: 'dss-danger',
+        disabled: busy,
+        hint: t('message.busyHint'),
+        onClick: () => {
+          if (busy) {
+            notify(t('message.busyHint'), 'error')
+            return
+          }
+          startPending('delete', sessionId, messageId, t)
+        },
+      })
+    }
+
+    /** 0.2.x fallback: no user-actions slot, so keep all four on assistant-actions. */
+    function LegacyAssistantActions(props) {
       return h(
         React.Fragment,
         null,
-        h(
-          'button',
-          {
-            type: 'button',
-            className: 'dss-action',
-            title: t('message.rewind'),
-            'aria-label': t('message.rewind'),
-            onClick: () => start('rewind'),
-          },
-          h(Icons.rewind, null),
-        ),
-        // Edit-and-resend sits in the same action row as rewind and delete. A
-        // separate turnTail row put it on its own line; the user asked for it
-        // alongside the other per-message icons.
-        h(
-          'button',
-          {
-            type: 'button',
-            className: 'dss-action',
-            title: t('message.edit'),
-            'aria-label': t('message.edit'),
-            onClick: () => {
-              dialog.set({
-                key: `${sessionId}:edit:${messageId}`,
-                mode: 'edit-resend',
-                sessionId,
-                messageId,
-                t,
-              })
-            },
-          },
-          h(Icons.edit, null),
-        ),
-        h(
-          'button',
-          {
-            type: 'button',
-            className: 'dss-action dss-danger',
-            title: t('message.delete'),
-            'aria-label': t('message.delete'),
-            onClick: () => start('delete'),
-          },
-          h(Icons.trash, null),
-        ),
+        h(UserEditAction, { ...props, legacy: true }),
+        h(UserRewindConversationAction, props),
+        h(UserRewindFilesAction, props),
+        h(DeleteTurnAction, props),
       )
     }
 
     // ------------------------------------------------------- user message edit
 
     /**
-     * Edit-and-resend, opened from the per-message action row.
+     * Minimal edit dialog: used when the host cannot fill the composer directly,
+     * and as the 0.2.x fallback (where it uses resendTurn instead of editTurn).
      *
-     * The pencil sits beside rewind and delete in `RewindAction`, which is
-     * registered on `conversation.chat.assistant-actions` — the same row the
-     * user already sees on each answer. We deliberately do NOT replace the
-     * `user` key of `conversation.chat.node`: that slot is occupied by the
-     * shipped bubble renderer (replaceRisk: shadows-shipped-ui), so a plugin bug
-     * there would break every user message in the transcript.
-     *
-     * The dialog edits the text, then the Host trims the memories that turn
-     * recorded and sends the edited text in the same session. Workspace files
-     * are never touched: this is a conversation operation, and restoring files
-     * would discard work done since.
-     * this is a conversation operation, and rolling files back would discard work
-     * done since.
+     * Opening it is a pure read (`resendTurn.preview`); nothing forks until the
+     * user confirms. On 0.3.0-rc.4 the primary path fills the composer instead.
      */
     function EditResendDialog({ state, onClose }) {
       const t = state.t ?? (key => key)
@@ -2662,9 +2839,6 @@ window.__ModuleLoader__.load({
       useEffect(() => {
         if (!state.sessionId) return undefined
         let alive = true
-        // Pure read: opening the dialog must not fork a session. The old
-        // `mode: 'stage'` call did fork, so merely looking at the dialog created
-        // a branch and could fail before the user had changed anything.
         call({
           action: 'resendTurn.preview',
           sessionId: state.sessionId,
@@ -2675,7 +2849,7 @@ window.__ModuleLoader__.load({
             if (!alive) return
             if (typeof data?.prompt === 'string' && data.prompt) setText(data.prompt)
           })
-          .catch(failure => alive && setError(failure?.message ?? t('message.resendFailed')))
+          .catch(failure => alive && setError(failure?.message ?? t('message.editFailed')))
         return () => {
           alive = false
         }
@@ -2685,19 +2859,29 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setError(null)
         try {
-          const result = await call({
-            action: 'resendTurn',
-            sessionId: state.sessionId,
-            messageId: state.messageId,
-            mode: 'retry',
-            text,
-          })
-          // Resend stays in the current session; there is no child to open.
-          notify(t('message.resendDone'))
+          if (state.legacy) {
+            await call({
+              action: 'resendTurn',
+              sessionId: state.sessionId,
+              messageId: state.messageId,
+              mode: 'retry',
+              text,
+            })
+            notify(t('message.resendDone'))
+          } else {
+            const result = await call({
+              action: 'editTurn',
+              sessionId: state.sessionId,
+              messageId: state.messageId,
+              text,
+            })
+            if (result?.childId) runtime.openSession?.(result.childId)
+            notify(t('message.editDone'))
+          }
           onClose()
           bump()
         } catch (failure) {
-          setError(failure?.message ?? t('message.resendFailed'))
+          setError(failure?.message ?? t('message.editFailed'))
         } finally {
           setBusy(false)
         }
@@ -2706,7 +2890,10 @@ window.__ModuleLoader__.load({
       return h(
         DialogFrame,
         { title: t('message.editTitle'), wide: true, onClose: busy ? () => {} : onClose },
-        h('div', { className: 'dss-dialog-body' }, t('message.editBody')),
+        h('div', { className: 'dss-dialog-body' },
+          t(state.legacy ? 'message.editLegacyBody' : 'message.editBody'),
+          h('div', { style: { marginTop: 8, color: 'var(--dsw-alias-label-secondary)' } }, t('message.editDialogHint')),
+        ),
         h('textarea', {
           className: 'dss-input',
           style: { minHeight: 120, width: '100%', marginTop: 10 },
@@ -2727,7 +2914,7 @@ window.__ModuleLoader__.load({
               disabled: busy || !String(text).trim(),
             },
             busy ? h('span', { className: 'dss-spin' }) : null,
-            busy ? t('message.resending') : t('message.editConfirm'),
+            busy ? t('message.editSending') : t('message.editConfirm'),
           ),
         ),
       )
@@ -2741,13 +2928,40 @@ window.__ModuleLoader__.load({
       const sessionId = session?.sessionId ?? session?.id
       const [busy, setBusy] = useState(false)
       const [error, setError] = useState(null)
+      const [preview, setPreview] = useState(null)
       const t = props.t
+      // Hooks stay unconditional even when the banner renders null.
+      const draft = typeof props.useInput === 'function' ? props.useInput(value => value?.draft ?? '') : ''
+      const wantsFilesPreview = state?.mode === 'rewind-files' && state.sessionId === sessionId
+
+      useEffect(() => {
+        if (!wantsFilesPreview || !state?.sessionId) {
+          setPreview(null)
+          return undefined
+        }
+        let alive = true
+        setError(null)
+        call({ action: 'rollback.preview', sessionId: state.sessionId, messageId: state.messageId })
+          .then(data => {
+            if (alive) setPreview(data)
+          })
+          .catch(failure => {
+            if (alive) setError(failure?.message ?? t('message.rewindFailed'))
+          })
+        return () => {
+          alive = false
+        }
+      }, [wantsFilesPreview, state?.sessionId, state?.messageId, t])
 
       if (!state || !sessionId || state.sessionId !== sessionId) return null
+      const isEdit = state.mode === 'edit'
+      const isDelete = state.mode === 'delete'
+      const isFiles = state.mode === 'rewind-files'
 
       const close = () => {
         if (busy) return
         setError(null)
+        setPreview(null)
         pending.set(null)
       }
 
@@ -2755,50 +2969,82 @@ window.__ModuleLoader__.load({
         setBusy(true)
         setError(null)
         try {
-          if (state.mode === 'resend') {
-            // The action slot hands us a message id; the Host resolves which
-            // turn it belongs to, forks before that turn's prompt, and re-admits
-            // the prompt in the fork.
+          if (isEdit) {
             const result = await call({
-              action: 'resendTurn',
+              action: 'editTurn',
               sessionId,
               messageId: state.messageId,
+              text: draft,
             })
             if (result?.childId && props.openSession) props.openSession(result.childId)
-            notify(result?.sent ? t('message.resendDone') : t('message.resendStaged'))
+            notify(t('message.editDone'))
+            // The prompt was submitted through the host, not by the composer's own
+            // submit path, so clear the draft here to avoid leaving the edited text
+            // in the input box for an accidental second send.
+            try {
+              props.inputActions?.setDraft?.('')
+              props.input?.setDraft?.('')
+            } catch {}
+            pending.set(null)
+            bump()
+            return
+          }
+          if (isDelete) {
+            const result = await call({ action: 'deleteMessage', sessionId, messageId: state.messageId })
+            if (result?.childId && props.openSession) props.openSession(result.childId)
+            notify(t('message.deleteDone'))
             pending.set(null)
             bump()
             return
           }
           const result = await call({
-            action: state.mode === 'delete' ? 'deleteMessage' : 'rollback',
+            action: 'rollback',
             sessionId,
             messageId: state.messageId,
+            // Conversation-only is the default; files are restored only from the
+            // explicit second confirmation path.
+            restoreFiles: isFiles,
           })
-          if (result?.childId && props.openSession) {
-            props.openSession(result.childId)
-          }
-          // Report what the user actually asked for. Keying this off
-          // `deletedSession` was wrong: deleteMessage always returns false
-          // (it only trims the conversation), so every delete announced
-          // "rewound to this step" and read as the wrong operation.
-          const done = state.mode === 'delete'
-            ? t('message.deleteDone')
-            : t('message.rewindDone')
-          notify(done)
+          if (result?.childId && props.openSession) props.openSession(result.childId)
+          notify(t(isFiles ? 'message.rewindFilesDone' : 'message.rewindDone'))
           pending.set(null)
           bump()
         } catch (failure) {
-          setError(failure?.message ?? t('message.rewindFailed'))
+          setError(failure?.message ?? t(isEdit ? 'message.editFailed' : 'message.rewindFailed'))
         } finally {
           setBusy(false)
         }
       }
 
-      const isDelete = state.mode === 'delete'
-      const isResend = state.mode === 'resend'
-      const titleKey = isDelete ? 'message.deleteTitle' : isResend ? 'message.resendTitle' : 'message.rewindTitle'
-      const bodyKey = isDelete ? 'message.deleteBody' : isResend ? 'message.resendBody' : 'message.rewindBody'
+      const titleKey = isEdit ? 'message.editStaged' : isDelete ? 'message.deleteTitle'
+        : isFiles ? 'message.rewindFilesTitle' : 'message.rewindConversationTitle'
+      const bodyKey = isEdit ? 'message.editComposerHint' : isDelete ? 'message.deleteBody'
+        : isFiles ? 'message.rewindFilesBody' : 'message.rewindConversationBody'
+      const confirmKey = isEdit ? 'message.editConfirm' : isDelete ? 'message.deleteConfirm'
+        : isFiles ? 'message.rewindFilesConfirm' : 'message.rewindConversationConfirm'
+      const filePreview = isFiles
+        ? h(
+            'div',
+            { className: 'dss-banner-preview' },
+            preview?.checkpoint
+              ? h('div', { className: 'dss-banner-preview-title' },
+                  t('message.rewindFilesSnapshot', {
+                    label: preview.checkpoint.label ?? preview.checkpoint.id,
+                    turn: preview.checkpoint.turn ?? 0,
+                  }),
+                )
+              : null,
+            preview?.pathCount > 0
+              ? h('div', null,
+                  t('message.rewindFilesPaths', { paths: preview.paths.join(', ') })
+                  + (preview.pathsTruncated ? ' ' + t('message.rewindFilesMore', { n: preview.pathCount - preview.paths.length }) : ''),
+                )
+              : isFiles && preview
+                ? h('div', null, t(preview.checkpoint ? 'message.rewindFilesNoChanges' : 'message.rewindFilesNoSnapshot'))
+                : null,
+          )
+        : null
+
       return h(
         'div',
         { className: 'dss-banner', role: 'group' },
@@ -2811,6 +3057,7 @@ window.__ModuleLoader__.load({
             { className: 'dss-banner-text' },
             h('span', { className: 'dss-banner-title' }, t(titleKey)),
             h('span', { className: 'dss-banner-body' }, t(bodyKey)),
+            filePreview,
             error ? h('span', { style: { color: 'var(--dsw-alias-state-error-primary)' } }, error) : null,
           ),
         ),
@@ -2820,11 +3067,14 @@ window.__ModuleLoader__.load({
           h('button', { type: 'button', className: 'dss-btn dss-small', onClick: close, disabled: busy }, t('dialog.cancel')),
           h(
             'button',
-            { type: 'button', className: 'dss-btn dss-small dss-primary', onClick: confirm, disabled: busy },
+            {
+              type: 'button',
+              className: 'dss-btn dss-small dss-primary',
+              onClick: confirm,
+              disabled: busy || (isEdit && !String(draft ?? '').trim()),
+            },
             busy ? h('span', { className: 'dss-spin' }) : null,
-            busy
-              ? t(isResend ? 'message.resending' : 'message.rewinding')
-              : t(isDelete ? 'message.deleteConfirm' : isResend ? 'message.resendConfirm' : 'message.rewindConfirm'),
+            busy ? t(isEdit ? 'message.editSending' : 'message.rewinding') : t(confirmKey),
           ),
         ),
       )
@@ -4987,7 +5237,6 @@ window.__ModuleLoader__.load({
 
         const menuSlots = [
           ['sidebar.workspaces.session.menu.item', 'session-suite-share', 460, ShareRow],
-          ['sidebar.workspaces.session.menu.item', 'session-suite-snapshots', 470, SnapshotsRow],
           ['sidebar.workspaces.session.menu.item', 'session-suite-segment', 880, SegmentRow],
           ['sidebar.workspaces.session.menu.item', 'session-suite-delete', 900, DeleteSessionRow],
         ]
@@ -5020,12 +5269,54 @@ window.__ModuleLoader__.load({
           ctx.slots.register({ name: 'main', key: 'session-suite' }, withT(SuitePanel)),
         )
 
-        ctx.slots.inject('conversation.chat.assistant-actions', () =>
-          ctx.slots.register(
-            { name: 'conversation.chat.assistant-actions', id: 'session-suite-rewind', order: 20, locale: NS },
-            withT(RewindAction),
-          ),
-        )
+        // 0.3.0-rc.4 declares `conversation.chat.user-actions` (session-scoped
+        // list, owner { messageId }, rendered after the official copy button).
+        // We detect it by slot declaration rather than by version string: when
+        // present, edit + both rewinds live on the user message and the assistant
+        // row keeps only delete. When absent (0.2.x), all four fall back to
+        // assistant-actions so no capability disappears on older hosts.
+        // We never replace the `user` key of `conversation.chat.node`.
+        let userActionsSlotReady = false
+        let legacyActionsDispose = null
+
+        ctx.slots.inject('conversation.chat.user-actions', () => {
+          userActionsSlotReady = true
+          if (legacyActionsDispose) {
+            legacyActionsDispose()
+            legacyActionsDispose = null
+          }
+          return [
+            ['session-suite-edit', 10, UserEditAction],
+            ['session-suite-rewind-conversation', 20, UserRewindConversationAction],
+            ['session-suite-rewind-files', 30, UserRewindFilesAction],
+          ].map(([id, order, component]) =>
+            ctx.slots.register(
+              { name: 'conversation.chat.user-actions', id, order, locale: NS },
+              withT(component),
+            ),
+          )
+        })
+
+        ctx.slots.inject('conversation.chat.assistant-actions', () => {
+          const hasUserActions = typeof ctx.slots.spec === 'function'
+            && Boolean(ctx.slots.spec('conversation.chat.user-actions'))
+          if (hasUserActions) {
+            return ctx.slots.register(
+              { name: 'conversation.chat.assistant-actions', id: 'session-suite-delete', order: 20, locale: NS },
+              withT(DeleteTurnAction),
+            )
+          }
+          if (!legacyActionsDispose && !userActionsSlotReady) {
+            legacyActionsDispose = ctx.slots.register(
+              { name: 'conversation.chat.assistant-actions', id: 'session-suite-actions-legacy', order: 20, locale: NS },
+              withT(LegacyAssistantActions),
+            )
+          }
+          return () => {
+            legacyActionsDispose?.()
+            legacyActionsDispose = null
+          }
+        })
 
         ctx.slots.inject('conversation.input.dock', () =>
           ctx.slots.register(

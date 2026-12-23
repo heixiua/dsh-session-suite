@@ -23,23 +23,52 @@ const store = new CheckpointStore({ root })
 
 const EVENTS = [
   { type: 'turn/start', seq: 1, data: { turn: 1 } },
-  { type: 'user/message', seq: 2, data: { id: 'm1', turn: 1, source: { kind: 'user' }, content: [{ type: 'text', text: '第一个问题' }] } },
-  { type: 'assistant/message', seq: 3, data: { turn: 1, message: { id: 'a1', content: [] } } },
+  { type: 'user/message', seq: 2, surfaceOp: 'append', data: { id: 'm1', turn: 1, source: { kind: 'user' }, content: [{ type: 'text', text: '第一个问题' }] } },
+  { type: 'assistant/message', seq: 3, surfaceOp: 'append', data: { turn: 1, message: { id: 'a1', role: 'assistant', content: [] } } },
   { type: 'turn/end', seq: 4, data: { turn: 1 } },
   { type: 'turn/start', seq: 5, data: { turn: 2 } },
-  { type: 'user/message', seq: 6, data: { id: 'm2', turn: 2, source: { kind: 'user' }, content: [{ type: 'text', text: '你是什么模型？' }] } },
-  { type: 'assistant/message', seq: 7, data: { turn: 2, message: { id: 'a2', content: [] } } },
+  { type: 'user/message', seq: 6, surfaceOp: 'append', data: { id: 'm2', turn: 2, source: { kind: 'user' }, content: [{ type: 'text', text: '你是什么模型？' }] } },
+  { type: 'assistant/message', seq: 7, surfaceOp: 'append', data: { turn: 2, message: { id: 'a2', role: 'assistant', content: [] } } },
   { type: 'turn/end', seq: 8, data: { turn: 2 } },
 ]
 
 /** @param {any[]} events @returns {any} ctx recording Host calls */
 function ctxWith(events) {
   const calls = { forks: [], prompts: [], archives: [] }
+  const log = structuredClone(events)
+  const nodes = log.filter(event => event.surfaceOp === 'append').map(event => event.seq)
+  let nextSeq = Math.max(...log.map(event => event.seq || 0)) + 1
+  const session = {
+    surface: { nodes },
+    derived: [],
+    derivedNodes: 0,
+    derivedGeneration: 1,
+    eventAt: seq => log.find(event => event.seq === seq),
+    append(type, data, options = {}) {
+      const seq = nextSeq
+      nextSeq += 1
+      const event = { type, seq, data, surfaceOp: options.surfaceOp }
+      if (Array.isArray(options.sourceEventSeqs)) event.sourceEventSeqs = [...options.sourceEventSeqs]
+      log.push(event)
+      const op = options.surfaceOp
+      if (op && typeof op === 'object' && op.op === 'replace') {
+        const startIdx = nodes.indexOf(op.startSeq)
+        const endIdx = nodes.indexOf(op.endSeq, startIdx)
+        assert.ok(startIdx >= 0 && endIdx >= startIdx)
+        nodes.splice(startIdx, endIdx - startIdx + 1, seq)
+      } else {
+        nodes.push(seq)
+      }
+      return event
+    },
+    deriveMessages: () => [],
+  }
+  const agent = { session, phase: { kind: 'idle' }, requestHeaderLogged: true, requestSurfaceGeneration: 1, frozenMessages: new Set() }
   return {
     get(name) {
       if (name === 'sessionController') {
         return {
-          inspect: async sessionId => ({ meta: { id: sessionId, cwd: 'D:\\ws' }, events }),
+          inspect: async sessionId => ({ meta: { id: sessionId, cwd: 'D:\\ws' }, events: log }),
           fork: async request => {
             calls.forks.push(request)
             return { sessionId: 'forked' }
@@ -54,6 +83,8 @@ function ctxWith(events) {
           },
         }
       }
+      if (name === 'sessions') return { get: id => (id === 's' ? session : undefined) }
+      if (name === 'agents') return { get: id => (id === 's' ? agent : undefined) }
       if (name === 'workspaceRegistry' || name === 'workspaceController') {
         return {
           archiveSession: async id => calls.archives.push(id),

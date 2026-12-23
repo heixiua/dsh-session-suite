@@ -23,28 +23,60 @@ const store = new CheckpointStore({ root })
 /** Two user-started turns, then a turn started by a goal round (no prompt). */
 const EVENTS = [
   { type: 'turn/start', seq: 1, data: { turn: 1 } },
-  { type: 'user/message', seq: 2, data: { id: 'm1', turn: 1, source: { kind: 'user' }, content: [{ type: 'text', text: '第一个问题' }] } },
-  { type: 'assistant/message', seq: 3, data: { turn: 1, message: { id: 'a1', content: [] } } },
+  { type: 'user/message', seq: 2, surfaceOp: 'append', data: { id: 'm1', turn: 1, source: { kind: 'user' }, content: [{ type: 'text', text: '第一个问题' }] } },
+  { type: 'assistant/message', seq: 3, surfaceOp: 'append', data: { turn: 1, message: { id: 'a1', role: 'assistant', content: [] } } },
   { type: 'turn/end', seq: 4, data: { turn: 1 } },
   { type: 'turn/start', seq: 5, data: { turn: 2 } },
-  { type: 'user/message', seq: 6, data: { id: 'm2', turn: 2, source: { kind: 'user' }, content: [{ type: 'text', text: '第二个问题' }] } },
-  { type: 'assistant/message', seq: 7, data: { turn: 2, message: { id: 'a2', content: [] } } },
+  { type: 'user/message', seq: 6, surfaceOp: 'append', data: { id: 'm2', turn: 2, source: { kind: 'user' }, content: [{ type: 'text', text: '第二个问题' }] } },
+  { type: 'assistant/message', seq: 7, surfaceOp: 'append', data: { turn: 2, message: { id: 'a2', role: 'assistant', content: [] } } },
   { type: 'turn/end', seq: 8, data: { turn: 2 } },
   { type: 'turn/start', seq: 9, data: { turn: 3 } },
-  { type: 'user/message', seq: 10, data: { id: 'g1', turn: 3, source: { kind: 'runtime-context' }, content: [{ type: 'text', text: '目标轮次' }] } },
-  { type: 'assistant/message', seq: 11, data: { turn: 3, message: { id: 'a3', content: [] } } },
+  { type: 'user/message', seq: 10, surfaceOp: 'append', data: { id: 'g1', turn: 3, source: { kind: 'runtime-context' }, content: [{ type: 'text', text: '目标轮次' }] } },
+  { type: 'assistant/message', seq: 11, surfaceOp: 'append', data: { turn: 3, message: { id: 'a3', role: 'assistant', content: [] } } },
   { type: 'turn/end', seq: 12, data: { turn: 3 } },
 ]
 
-/** @param {any[]} events @returns {any} a ctx with a fake controller */
+/**
+ * @param {any[]} events durable events
+ * @returns {any} a ctx with a fake controller and a live surface session
+ */
 function ctxWith(events) {
   const prompts = []
   const forks = []
+  const log = structuredClone(events)
+  const nodes = log.filter(event => event.surfaceOp === 'append').map(event => event.seq)
+  let nextSeq = Math.max(...log.map(event => event.seq || 0)) + 1
+  const session = {
+    surface: { nodes },
+    derived: [],
+    derivedNodes: 0,
+    derivedGeneration: 1,
+    eventAt: seq => log.find(event => event.seq === seq),
+    append(type, data, options = {}) {
+      const seq = nextSeq
+      nextSeq += 1
+      const event = { type, seq, data, surfaceOp: options.surfaceOp }
+      if (Array.isArray(options.sourceEventSeqs)) event.sourceEventSeqs = [...options.sourceEventSeqs]
+      log.push(event)
+      const op = options.surfaceOp
+      if (op && typeof op === 'object' && op.op === 'replace') {
+        const startIdx = nodes.indexOf(op.startSeq)
+        const endIdx = nodes.indexOf(op.endSeq, startIdx)
+        assert.ok(startIdx >= 0 && endIdx >= startIdx)
+        nodes.splice(startIdx, endIdx - startIdx + 1, seq)
+      } else {
+        nodes.push(seq)
+      }
+      return event
+    },
+    deriveMessages: () => [],
+  }
+  const agent = { session, phase: { kind: 'idle' }, requestHeaderLogged: true, requestSurfaceGeneration: 1, frozenMessages: new Set() }
   return {
     get(name) {
       if (name === 'sessionController') {
         return {
-          inspect: async sessionId => ({ meta: { id: sessionId, cwd: 'D:\\ws' }, events }),
+          inspect: async sessionId => ({ meta: { id: sessionId, cwd: 'D:\\ws' }, events: log }),
           fork: async request => {
             forks.push(request)
             return { sessionId: 'forked' }
@@ -57,6 +89,8 @@ function ctxWith(events) {
           },
         }
       }
+      if (name === 'sessions') return { get: id => (id === 's' || id === 'source-session' ? session : undefined) }
+      if (name === 'agents') return { get: id => (id === 's' || id === 'source-session' ? agent : undefined) }
       if (name === 'workspaceRegistry' || name === 'workspaceController') {
         return { archiveSession: async () => {}, unarchiveSession: async () => {} }
       }
